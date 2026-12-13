@@ -2697,3 +2697,51 @@ func TestEveryBriefThatTeachesJSONOutputAlsoWarnsAgainstMergingStderr(t *testing
 		}
 	}
 }
+
+func TestAntigravityIssueRulesFitWithRepositoryInstructions(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	repo := strings.Repeat("repository rule\n", 300)
+	if err := os.WriteFile(path, []byte(repo), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := TaskContextForEnv{
+		IssueID: "issue", AgentName: "agent", AgentID: "agent",
+		ProjectID: "project", ProjectTitle: "project", DocsEnabled: true,
+		ProjectDescription: strings.Repeat("project rule\n", 80),
+		ProjectResources:   []ProjectResourceForEnv{{ResourceType: "local_directory", ResourceRef: []byte(`{"local_path":"/workspace/repository","execution_mode":"worktree"}`)}},
+		AgentSkills:        []SkillContextForEnv{platformSkillFixture()},
+	}
+	// A scheduled wakeup still requires explicit comment delivery even
+	// when the preceding and following turns use native final answers.
+	for _, direct := range []bool{true, false, true} {
+		ctx.DirectIssueReply = direct
+		brief, err := InjectRuntimeConfig(dir, "antigravity", ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(data) > 24000 || !strings.HasPrefix(string(data), repo) || !strings.HasSuffix(string(data), runtimeMarkerEnd+"\n") {
+			t.Fatalf("invalid merged rules, direct=%t size=%d", direct, len(data))
+		}
+		if !strings.Contains(brief, strings.TrimSpace(ctx.ProjectDescription)) {
+			t.Fatal("missing project instructions")
+		}
+		if !direct {
+			for _, rule := range []string{sharedStashRule, "one reply per thread", "multica issue wakeup", "--content-file", "multica issue status", "in_review"} {
+				if !strings.Contains(brief, rule) {
+					t.Fatalf("missing %q", rule)
+				}
+			}
+		}
+	}
+	if err := CleanupRuntimeConfig(dir, "antigravity"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != repo {
+		t.Fatalf("repository instructions changed: %v", err)
+	}
+}

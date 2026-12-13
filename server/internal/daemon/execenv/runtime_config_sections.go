@@ -257,6 +257,23 @@ func sanitizeBriefCodeToken(s string) string {
 	return s
 }
 
+// Antigravity limits each rule file to 24,000 bytes, including the
+// repository's instructions. Wakeups and multi-thread replies need the
+// explicit workflow and output rules, but can look up CLI flags on demand.
+func writeAntigravityIssueCommands(b *strings.Builder, ctx TaskContextForEnv) {
+	b.WriteString("## Available Commands\n\n")
+	b.WriteString("Use the platform skill or `multica <command> --help` for syntax. Parse JSON from stdout only. Assigning an agent can start a run.\n")
+	writeIssueStatusCommand(b, ctx)
+	b.WriteString(duplicateOfCommandLine)
+	b.WriteString("- See `multica issue wakeup create --help`. Prefer one --until-* condition when available.\n")
+	b.WriteString("- Prefer targeted edits. For full description or doc replacements include the current base revision. Use --description-file inside the working directory for long descriptions.\n")
+	b.WriteString("- `multica repo checkout --fresh` discards uncommitted and untracked files. Keep Git identity unless asked. Scope requested overrides with `git config --worktree`.\n")
+	b.WriteString(sharedStashRule)
+	if ctx.IsSquadLeader {
+		b.WriteString("Change roles in place with `multica squad member set-role`.\n\n")
+	}
+}
+
 // writeAvailableCommands emits the slim Available Commands section.
 // MUL-8292 cut it from ~4.4k back to ~3.4k bytes: each bullet keeps the
 // signature and the behaviour needed at the call site, and points to
@@ -1085,8 +1102,11 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	writeRequestingUser(&b, ctx)
 	writeWorkspaceContext(&b, ctx)
 
-	switch kind {
-	case kindQuickCreate:
+	compactIssue := provider == "antigravity" && kind == kindIssue
+	switch {
+	case compactIssue:
+		writeAntigravityIssueCommands(&b, ctx)
+	case kind == kindQuickCreate:
 		writeAvailableCommandsQuickCreate(&b)
 	default:
 		writeAvailableCommands(&b, ctx)
@@ -1129,7 +1149,11 @@ func buildMetaSkillContentSlim(provider string, ctx TaskContextForEnv) string {
 	writeSkills(&b, provider, ctx)
 
 	if kind == kindIssue {
-		writeMentions(&b, ctx.DocsEnabled)
+		if compactIssue {
+			b.WriteString("## Mentions\n\nMember mentions notify people and agent mentions start paid runs. Use plain names for references and thanks. Followers already see comments.\n\n")
+		} else {
+			writeMentions(&b, ctx.DocsEnabled)
+		}
 		writeAttachments(&b)
 	}
 
