@@ -158,8 +158,8 @@ func formatProjectResource(r ProjectResourceForEnv) string {
 	}
 }
 
-// InjectRuntimeConfig writes the meta skill content into the runtime-specific
-// config file so the agent discovers its environment through its native mechanism.
+// InjectRuntimeConfig returns the instructions for the current turn.
+// Prompt delivery never opens a file. Other runtimes use native files.
 //
 // For Claude:   writes {workDir}/CLAUDE.md  (skills discovered natively from .claude/skills/)
 // For CodeBuddy: writes {workDir}/CODEBUDDY.md  (CodeBuddy's native memory filename; skills discovered natively from .codebuddy/skills/)
@@ -183,6 +183,9 @@ func formatProjectResource(r ProjectResourceForEnv) string {
 // For Grok:        writes {workDir}/AGENTS.md  (Grok Build CLI reads AGENTS.md natively from the workdir)
 // For Qwen:        writes {workDir}/QWEN.md (Qwen Code's native context file; it also reads AGENTS.md, but QWEN.md avoids cross-runtime ambiguity)
 func InjectRuntimeConfig(workDir, provider string, ctx TaskContextForEnv) (string, error) {
+	if ctx.BriefInPrompt {
+		return turnBrief(provider, ctx), nil
+	}
 	content := buildMetaSkillContent(provider, ctx)
 	path := runtimeConfigPath(workDir, provider)
 	if path == "" {
@@ -190,6 +193,33 @@ func InjectRuntimeConfig(workDir, provider string, ctx TaskContextForEnv) (strin
 		return content, nil
 	}
 	return content, writeRuntimeConfigFile(path, content)
+}
+
+// Retire only a standalone file created by the previous daemon in a
+// reused managed workdir. Never follow links or rewrite mixed content.
+func RemoveLegacyManagedBrief(workDir string) error {
+	path := filepath.Join(workDir, "AGENTS.md")
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	s := string(data)
+	start, end, ok := locateMarkerBlock(s)
+	if ok && start == 0 && end == len(s) && strings.HasSuffix(s, runtimeMarkerEnd+"\n") &&
+		!strings.Contains(s, runtimeBoundaryPrefix) {
+		return os.Remove(path)
+	}
+	return nil
 }
 
 // runtimeConfigPath returns the absolute path to the runtime config file that

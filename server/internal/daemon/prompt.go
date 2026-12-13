@@ -70,14 +70,14 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	if opts.restartedAfterMerge {
 		b.WriteString("The previous changes were merged. This checkout starts from the updated repository HEAD. Use the current working directory and recheck files before editing.\n\n")
 	}
-	if opts.directIssueReply && opts.worktreeBranch != "" && opts.worktreeBase != "" {
+	if (opts.directIssueReply || opts.turnBrief != "") && opts.worktreeBranch != "" && opts.worktreeBase != "" {
 		fmt.Fprintf(&b, "Stay on `%s` and keep `%s` as an ancestor. Commit intended changes explicitly. ", opts.worktreeBranch, opts.worktreeBase)
 		if opts.worktreeCommitsAllLeftovers {
 			b.WriteString("After resolving this merge all non-ignored leftovers are auto-committed, even after your commits. ")
 		} else {
 			b.WriteString("Non-ignored leftovers are auto-committed if you make no commit, otherwise saved separately. ")
 		}
-		b.WriteString("Auto-commits bypass hooks. Remove your scratch files.\n\n")
+		b.WriteString("Auto-commits bypass hooks. Remove your scratch files. Avoid the shared git stash.\n\n")
 	} else {
 		b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
 	}
@@ -154,6 +154,7 @@ func buildJoinedWakeupsBlock(notes string) string {
 // daemon's own execution context can answer. Kept behind PromptOption so the
 // common BuildPrompt(task, provider) call sites stay unchanged.
 type promptOpts struct {
+	turnBrief                   string
 	directIssueReply            bool
 	sharedLocalDirectory        bool
 	skillDirectories            map[string]string
@@ -341,8 +342,8 @@ func buildWorktreeReplayConflictBlock(files []string) string {
 }
 
 // BuildPrompt constructs the task prompt for an agent CLI.
-// Keep this minimal — detailed instructions live in CLAUDE.md / AGENTS.md
-// injected by execenv.InjectRuntimeConfig. The provider string is threaded
+// A turn brief follows the request and reaches both native and fallback
+// skill invocations. The provider string is threaded
 // through to comment-triggered tasks' per-turn reply template; that template
 // is provider-agnostic AND host-agnostic now (every OS → write a UTF-8 file,
 // post with `--content-file`) because the shell-layer corruption it guards
@@ -362,6 +363,9 @@ func BuildPrompt(task Task, provider string, options ...PromptOption) string {
 		}
 		body += blocks
 	}
+	if opts.turnBrief != "" {
+		body += "\n\n" + opts.turnBrief
+	}
 	return body
 }
 
@@ -372,7 +376,11 @@ func buildPromptBody(task Task, provider string) string {
 func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) string {
 	if task.WakeupID != "" {
 		var b strings.Builder
-		fmt.Fprintf(&b, "You are running as a local coding agent for a Multica workspace.\n\nYour assigned issue ID is: %s\n\n[WAKEUP]\n%s\n\n", task.IssueID, task.HandoffNote)
+		if opts.turnBrief != "" {
+			fmt.Fprintf(&b, "[WAKEUP] %s\n%s\n\n", task.IssueID, task.HandoffNote)
+		} else {
+			fmt.Fprintf(&b, "You are running as a local coding agent for a Multica workspace.\n\nYour assigned issue ID is: %s\n\n[WAKEUP]\n%s\n\n", task.IssueID, task.HandoffNote)
+		}
 		fmt.Fprintf(&b, "Start by running `multica issue get %s --output json`, then read current run/comment state. Decide whether the instruction's goal is met; the trigger reports a fact, not business completion. This is an ordinary run with normal result delivery, except where the [WAKEUP] block offers a check-in.\n", task.IssueID)
 		fmt.Fprintf(&b, "Scan comment threads with `multica issue comment list %s --roots-only --summary --compact --output json`, then expand relevant threads with `--thread <id> --tail 30`.\n", task.IssueID)
 		if task.WakeupSystemRule != "" {
@@ -380,6 +388,12 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 			fmt.Fprintf(&b, "This wakeup is the platform's sub-issue rule for this issue. Do not try to change or disable it; members manage it on the issue.\n")
 		} else {
 			fmt.Fprintf(&b, "Inspect this configuration with `multica issue wakeup get %s %s --output json`. If recurring work is no longer needed, disable it with `multica issue wakeup disable %s %s`.\n", task.IssueID, task.WakeupID, task.IssueID, task.WakeupID)
+		}
+		if opts.turnBrief != "" {
+			if task.TriggerCommentID != "" {
+				fmt.Fprintf(&b, "For a result comment use --parent %s.\n", task.TriggerCommentID)
+			}
+			return b.String()
 		}
 		if task.TriggerCommentID != "" {
 			fmt.Fprintf(&b, "Post your result using `multica issue comment add %s --parent %s --content-file ./reply.md --output table && rm ./reply.md`. This is the original delivery thread, not a new comment trigger.\n", task.IssueID, task.TriggerCommentID)
@@ -399,7 +413,7 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 		return buildQuickCreatePrompt(task)
 	}
 	var b strings.Builder
-	if opts.directIssueReply {
+	if opts.directIssueReply || opts.turnBrief != "" {
 		if task.IssueDescription != nil {
 			fmt.Fprintf(&b, "%s\n\n%s\n\n", task.ThreadName, *task.IssueDescription)
 		} else if task.ThreadName != "" {
@@ -418,8 +432,8 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 		}
 		b.WriteString("\n")
 	}
-	if opts.directIssueReply {
-		writeIssueContext(&b, task, false)
+	if opts.directIssueReply || opts.turnBrief != "" {
+		writeIssueContext(&b, task, false, opts.directIssueReply)
 		return b.String()
 	}
 	fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
@@ -534,7 +548,7 @@ func buildCommentPrompt(task Task, provider string) string {
 
 func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) string {
 	var b strings.Builder
-	if !opts.directIssueReply {
+	if !opts.directIssueReply && opts.turnBrief == "" {
 		b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
 		fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
 	}
@@ -671,8 +685,8 @@ func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) 
 	if block := explicitSkillSelectionBlock(task, opts.chatSkillRefs, opts.skillDirectories); block != "" {
 		b.WriteString(block)
 	}
-	if opts.directIssueReply {
-		writeIssueContext(&b, task, resumed)
+	if opts.directIssueReply || opts.turnBrief != "" {
+		writeIssueContext(&b, task, resumed, opts.directIssueReply)
 		return b.String()
 	}
 	// Issue-reading pointer (MUL-7344). Same gate as the comment hint below —

@@ -8413,6 +8413,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// via `multica repo checkout <url>`.
 	taskCtx := execenv.TaskContextForEnv{
 		DirectIssueReply:    directIssueReply(task, provider),
+		BriefInPrompt:       usesTurnBrief(task, provider),
 		IssueID:             task.IssueID,
 		TriggerCommentID:    task.TriggerCommentID,
 		TriggerThreadID:     task.TriggerThreadID,
@@ -9049,9 +9050,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				return // Preserve files that an unconfirmed process may still use.
 			}
 			var cleanupErr error
-			if cerr := execenv.CleanupRuntimeConfig(env.WorkDir, provider); cerr != nil {
-				cleanupErr = cerr
-				d.logger.Warn("execenv: cleanup runtime config failed", "error", cerr)
+			if !taskCtx.BriefInPrompt {
+				if cerr := execenv.CleanupRuntimeConfig(env.WorkDir, provider); cerr != nil {
+					cleanupErr = cerr
+					d.logger.Warn("execenv: cleanup runtime config failed", "error", cerr)
+				}
 			}
 			// Excise the sidecar tree (.agent_context/, .multica/,
 			// provider-specific .claude/skills/ etc.) that Prepare wrote
@@ -9187,26 +9190,35 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		gateCodexResumeToRolloutPresence(&task, &taskCtx, provider, env.CodexHome, taskLog)
 	}
 
-	// Build the runtime brief and inject it into the provider-specific
-	// instruction file when supported.
+	// Cloud checkouts live beneath a managed workdir. Local directories
+	// and worktrees are repositories and must never get this migration.
+	if taskCtx.BriefInPrompt && envReused && !env.LocalDirectory && env.LocalWorktree == nil {
+		if err := execenv.RemoveLegacyManagedBrief(env.WorkDir); err != nil {
+			return TaskResult{}, fmt.Errorf("retire prior managed brief: %w", err)
+		}
+	}
 	runtimeBrief, err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
-	runtimeBriefWritten := err == nil
+	runtimeBriefWritten := err == nil && !taskCtx.BriefInPrompt
 	if err != nil {
 		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", err)
 	}
-	if env.LocalWorktree != nil {
+	if env.LocalWorktree != nil && !taskCtx.BriefInPrompt {
 		if err := env.LocalWorktree.ProtectRuntimeConfig(provider); err != nil {
 			return TaskResult{}, fmt.Errorf("protect worktree runtime config: %w", err)
 		}
 	}
+	// Read runtimeBrief at render time so the cold retry and explicit
+	// skill invocation rebuild the same prompt without duplicate context.
+	promptOptions := []PromptOption{func(o *promptOpts) {
+		o.directIssueReply = taskCtx.DirectIssueReply
+		if taskCtx.BriefInPrompt {
+			o.turnBrief = runtimeBrief
+		}
+	}}
 	// An exempt turn runs in the user's directory without having queued for it,
 	// so a sibling coding task may be writing to the same tree right now. That
 	// is the one thing it cannot work out from its own context — tell it.
 	// Worktree mode is excluded: there the tree is this task's private checkout.
-	var promptOptions []PromptOption
-	if taskCtx.DirectIssueReply {
-		promptOptions = append(promptOptions, func(o *promptOpts) { o.directIssueReply = true })
-	}
 	if localAssignment != nil && !localAssignment.UsesWorktree() && localDirectoryLockExempt(task) {
 		promptOptions = append(promptOptions, WithSharedLocalDirectory())
 	}
@@ -9416,7 +9428,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			return TaskResult{}, fmt.Errorf("prepare fresh OpenCode session after clock check: %w", briefErr)
 		} else {
 			runtimeBrief = freshBrief
-			runtimeBriefWritten = true
+			runtimeBriefWritten = !taskCtx.BriefInPrompt
 		}
 		prompt, skillInvocation = buildRuntimePrompt(task, provider, env.SkillDirectories, promptOptions...)
 	}
@@ -9731,7 +9743,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			taskLog.Warn("execenv: re-inject cold runtime config for fresh retry failed (non-fatal)", "error", briefErr)
 		} else {
 			runtimeBrief = freshBrief
-			runtimeBriefWritten = true
+			runtimeBriefWritten = !taskCtx.BriefInPrompt
 			if providerNeedsInlineSystemPrompt(provider) {
 				execOpts.SystemPrompt = runtimeBrief
 			}
