@@ -865,7 +865,7 @@ func buildChatPromptWithOptions(task Task, opts promptOpts) string {
 			fmt.Fprintf(&b, "This conversation and its history live in %s, NOT in Multica, and Multica has no history reader for it. Work from the context already provided to you below — no command can fetch more of this conversation. If you genuinely need earlier context that is not here, ask the user for it rather than guessing.\n", platform)
 		}
 		// Scoped to process, not results — a completion confirmation IS the deliverable.
-		fmt.Fprintf(&b, "Reply to %s with the final outcome only. Do NOT narrate planned or in-progress steps (\"我先读取…\"); completed actions are part of the outcome.\n", platform)
+		fmt.Fprintf(&b, "Deliver the reply to %s at the end of the turn. Do NOT narrate planned or in-progress steps in separate messages; completed actions are part of the outcome.\n", platform)
 		b.WriteString("\n")
 	}
 	refs := opts.chatSkillRefs
