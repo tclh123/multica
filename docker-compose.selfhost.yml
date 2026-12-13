@@ -1,3 +1,4 @@
+# Local deployment: MULTICA_BIND_ADDRESS allows trusted LAN access.
 # Self-hosting Docker Compose — starts PostgreSQL, backend, and frontend, plus
 # the optional collab service for live doc co-editing (COLLAB_SECRET and
 # COMPOSE_PROFILES=collab in .env; see .env.example).
@@ -60,7 +61,7 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${BACKEND_PORT:-${API_PORT:-${SERVER_PORT:-${PORT:-8080}}}}:8080"
+      - "${MULTICA_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-${API_PORT:-${SERVER_PORT:-${PORT:-8080}}}}:8080"
     volumes:
       - backend_uploads:/app/data/uploads
     environment:
@@ -297,7 +298,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+      - "${MULTICA_BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     environment:
       HOSTNAME: "0.0.0.0"
       REMOTE_API_URL: ${REMOTE_API_URL:-http://backend:8080}
