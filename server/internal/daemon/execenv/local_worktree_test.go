@@ -1611,6 +1611,9 @@ func TestPrepareLocalWorktreeRestartsAMergedConversationBranch(t *testing.T) {
 	if second.Continued {
 		t.Error("continued a branch the user had already merged")
 	}
+	if first.RestartedAfterMerge || !second.RestartedAfterMerge {
+		t.Fatal("only the second checkout should identify an owned, merged branch")
+	}
 	// Restarted at HEAD: the base is this turn's own baseline commit, sitting
 	// directly on the user's newest commit rather than behind it.
 	if _, err := gitTry(t, repo, "merge-base", "--is-ancestor", head, second.BaseCommit); err != nil {

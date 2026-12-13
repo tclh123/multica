@@ -67,6 +67,9 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	var b strings.Builder
 	b.WriteString(buildSharedLocalDirectoryBlock(opts.sharedLocalDirectory))
 	b.WriteString(buildWorktreeReplayConflictBlock(opts.worktreeReplayConflicts))
+	if opts.restartedAfterMerge {
+		b.WriteString("The previous changes were merged. This checkout starts from the updated repository HEAD. Use the current working directory and recheck files before editing.\n\n")
+	}
 	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
@@ -146,6 +149,7 @@ type promptOpts struct {
 	omitChatMessage             bool
 	chatSkillRefs               []SlashSkillRef
 	triggerCommentStripped      bool
+	restartedAfterMerge         bool
 	worktreeReplayConflicts     []string
 	worktreeBranch              string
 	worktreeBase                string

@@ -2130,6 +2130,9 @@ func TestGateCodexResumeAcrossLocalWorktrees(t *testing.T) {
 		wantResume     bool
 	}{
 		{name: "continued branch and rollout", provider: "codex", localWorktree: &execenv.LocalWorktree{Continued: true}, stableStore: true, codexHome: true, rolloutPresent: true, wantResume: true},
+		{name: "merged branch and rollout", provider: "codex", localWorktree: &execenv.LocalWorktree{RestartedAfterMerge: true}, stableStore: true, codexHome: true, rolloutPresent: true, wantResume: true},
+		{name: "merged branch missing rollout", provider: "codex", localWorktree: &execenv.LocalWorktree{RestartedAfterMerge: true}, stableStore: true, codexHome: true},
+		{name: "merged branch missing store", provider: "codex", localWorktree: &execenv.LocalWorktree{RestartedAfterMerge: true}, codexHome: true, rolloutPresent: true},
 		{name: "new branch", provider: "codex", localWorktree: &execenv.LocalWorktree{}, stableStore: true, codexHome: true, rolloutPresent: true},
 		{name: "missing conversation key", provider: "codex", localWorktree: &execenv.LocalWorktree{Continued: true}, codexHome: true, rolloutPresent: true},
 		{name: "missing Codex home", provider: "codex", localWorktree: &execenv.LocalWorktree{Continued: true}, stableStore: true, rolloutPresent: true},

@@ -4407,7 +4407,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 
 func (h *Handler) localWorktreeResumeSource(ctx context.Context, task db.AgentTaskQueue, runtime db.AgentRuntime, resp AgentTaskResponse) *protocol.LocalWorktreeResumeSource {
 	if resp.PriorSessionID == "" || resp.PriorWorkDir == "" || resp.Agent == nil ||
-		runtime.Provider != "antigravity" || !agent.AntigravityUsesACP(resp.Agent.CustomArgs) ||
+		(runtime.Provider != "codex" && (runtime.Provider != "antigravity" || !agent.AntigravityUsesACP(resp.Agent.CustomArgs))) ||
 		!runtime.DaemonID.Valid {
 		return nil
 	}

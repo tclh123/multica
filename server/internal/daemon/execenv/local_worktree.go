@@ -191,6 +191,10 @@ type LocalWorktree struct {
 	// of the same conversation left behind, instead of forking a new one from
 	// the user's HEAD.
 	Continued bool
+	// RestartedAfterMerge identifies the same owned conversation branch
+	// rebuilt on HEAD after its previous tip was merged. Git replay still
+	// treats this as a new baseline.
+	RestartedAfterMerge bool
 	// ReplayConflicts names the files where the user's edits since the previous
 	// turn could not be merged with what the branch already carries. The
 	// worktree is handed to the agent WITH those conflicts in it — resolving
@@ -424,7 +428,7 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 				worktreePath = priorPath
 				actualBranch, createdBranch = plan.name, !plan.continues
 			} else if logger != nil {
-				logger.Info("execenv: could not rebuild the prior ACP worktree; using a fresh checkout",
+				logger.Info("execenv: could not rebuild the prior worktree; using a fresh checkout",
 					"path", priorPath, "output", strings.TrimSpace(out), "error", addErr)
 			}
 		}
@@ -437,17 +441,18 @@ func PrepareLocalWorktree(params LocalWorktreeParams, logger *slog.Logger) (*Loc
 	}
 
 	wt := &LocalWorktree{
-		GitRoot:       gitRoot,
-		Path:          worktreePath,
-		WorkDir:       filepath.Join(worktreePath, rel),
-		Branch:        actualBranch,
-		BaseCommit:    plan.base,
-		Continued:     plan.continues,
-		createdBranch: createdBranch,
-		userState:     userState,
-		priorState:    plan.priorState,
-		owner:         plan.owner,
-		taskID:        params.TaskID,
+		GitRoot:             gitRoot,
+		Path:                worktreePath,
+		WorkDir:             filepath.Join(worktreePath, rel),
+		Branch:              actualBranch,
+		BaseCommit:          plan.base,
+		Continued:           plan.continues,
+		RestartedAfterMerge: plan.reset && actualBranch == plan.name,
+		createdBranch:       createdBranch,
+		userState:           userState,
+		priorState:          plan.priorState,
+		owner:               plan.owner,
+		taskID:              params.TaskID,
 		// A branch a sibling task forked because the conversation's own branch
 		// was busy is delivered once and never continued, so it records nothing.
 		tracksState: plan.tracksState && actualBranch == plan.name,

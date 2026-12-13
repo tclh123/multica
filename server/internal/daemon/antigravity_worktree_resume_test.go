@@ -31,6 +31,7 @@ func TestRunTaskAntigravityWorktreeResume(t *testing.T) {
 		wantSession    string
 		wantSameBranch bool
 	}{
+		{"merged branch", "merged", []string{"session/resume"}, true, "original", false},
 		{"reclaimed root", "gc", []string{"session/resume"}, true, "original", true},
 		{"read-only turn", "read-only", []string{"session/resume"}, true, "original", true},
 		{"provider rejects resume", "reject", []string{"session/resume", "session/new"}, true, "fresh", true},
@@ -120,6 +121,10 @@ func testAntigravityWorktreeResume(t *testing.T, disruption string, wantMethods 
 		RootTaskID: task.ID, LocalPath: first.DurableWorkDir, Branch: first.BranchName,
 	}
 	switch disruption {
+	case "merged":
+		if out, err := exec.Command("git", "-C", repo, "merge", "--ff-only", first.BranchName).CombinedOutput(); err != nil {
+			t.Fatalf("merge branch: %v: %s", err, out)
+		}
 	case "gc":
 		if err := os.RemoveAll(first.EnvRoot); err != nil {
 			t.Fatal(err)
