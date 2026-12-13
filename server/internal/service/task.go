@@ -4981,6 +4981,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			)
 		}
 		agentCommented, _ := s.Queries.HasAgentCommentedSince(ctx, db.HasAgentCommentedSinceParams{
+			TaskID:   task.ID,
 			IssueID:  task.IssueID,
 			AuthorID: task.AgentID,
 			Since:    task.StartedAt,
@@ -4991,20 +4992,23 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 			var payload protocol.TaskCompletedPayload
 			if err := json.Unmarshal(result, &payload); err == nil {
 				if payload.Output != "" {
-					// An agent that emitted its whole answer as one escaped blob gets
-					// its literal `\n` decoded; formatted output is stored verbatim.
-					// See util.DecodeEscapedAgentOutput for the exact contract.
-					body := util.DecodeEscapedAgentOutput(payload.Output)
-					if task.TriggerCommentID.Valid && isTrivialDoneOutput(body) {
+					// A provider-selected reply is already formatted. Legacy
+					// outputs can be escaped blobs or entire tool transcripts.
+					body := payload.Output
+					if !payload.NativeAnswer {
+						body = util.DecodeEscapedAgentOutput(body)
+					}
+					if !payload.NativeAnswer && task.TriggerCommentID.Valid && isTrivialDoneOutput(body) {
 						slog.Warn("suppressing trivial comment-trigger fallback output",
 							"task_id", util.UUIDToString(task.ID),
 							"issue_id", util.UUIDToString(task.IssueID),
 							"agent_id", util.UUIDToString(task.AgentID),
 						)
 					} else {
-						// Redact first, then bound: a runaway raw-stream Output (GH #5455)
-						// must never reach the issue thread, even as a clipped excerpt.
-						content := truncateFallbackCommentBody(redact.Text(body), maxSynthesizedFallbackCommentRunes)
+						content := redact.Text(body)
+						if !payload.NativeAnswer {
+							content = truncateFallbackCommentBody(content, maxSynthesizedFallbackCommentRunes)
+						}
 						s.createAgentComment(ctx, task.IssueID, task.AgentID, content, "comment", task.TriggerCommentID, task.ID)
 					}
 				}

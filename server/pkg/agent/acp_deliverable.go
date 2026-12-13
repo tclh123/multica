@@ -33,6 +33,9 @@ type acpDeliverableTracker struct {
 	// lastTextBlock is the most recent non-empty text block a tool call
 	// displaced; it is what a tool-terminated turn falls back to.
 	lastTextBlock string
+	// A prompt response starts another block even if no more text
+	// arrives. Only tool calls invalidate the preceding answer.
+	textAfterTool bool
 }
 
 // observe records one streamed message. Backends pass every message they
@@ -43,9 +46,13 @@ func (t *acpDeliverableTracker) observe(msg Message) {
 	defer t.mu.Unlock()
 	switch msg.Type {
 	case MessageText:
+		if strings.TrimSpace(msg.Content) != "" {
+			t.textAfterTool = true
+		}
 		t.full.WriteString(msg.Content)
 		t.deliverable.WriteString(msg.Content)
 	case MessageToolUse:
+		t.textAfterTool = false
 		t.startBlockLocked()
 	}
 }
@@ -75,4 +82,12 @@ func (t *acpDeliverableTracker) result() (deliverable, full string) {
 		deliverable = t.lastTextBlock
 	}
 	return deliverable, t.full.String()
+}
+
+// A previous block recovered after a turn ended on a tool call can be
+// progress text. Only the trailing message is eligible for direct delivery.
+func (t *acpDeliverableTracker) hasTrailingText() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.textAfterTool
 }

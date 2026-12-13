@@ -78,7 +78,7 @@ printf '%s\n' '{"v":1,"type":"result","request_id":"task-1","status":"completed"
 		messages = append(messages, message)
 	}
 	result := <-session.Result
-	if result.Status != "completed" || result.Output != "done" || result.SessionID != "session-1" {
+	if result.Status != "completed" || !result.NativeAnswer || result.Output != "done" || result.SessionID != "session-1" {
 		t.Fatalf("bad result: %#v", result)
 	}
 	usage := result.Usage["deepseek-official/deepseek-v4-flash"]

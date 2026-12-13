@@ -425,7 +425,8 @@ func handleDshFrame(frame dshFrame, requestID string, ch chan<- Message, state *
 		}
 		state.result = &Result{
 			Status: frame.Status, Output: frame.Output, Error: errorText,
-			SessionID: frame.SessionID, Usage: state.usage, ResumeRejected: frame.ResumeRejected,
+			NativeAnswer: frame.Output != "",
+			SessionID:    frame.SessionID, Usage: state.usage, ResumeRejected: frame.ResumeRejected,
 		}
 		if state.result.SessionID == "" {
 			state.result.SessionID = state.sessionID

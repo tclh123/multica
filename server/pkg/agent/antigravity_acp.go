@@ -312,6 +312,7 @@ func (b *antigravityBackend) executeACP(ctx context.Context, prompt string, opts
 		result.Usage = c.liveUsage()
 		result.Output, _ = stream.deliverable.result()
 		result.Output = strings.TrimRight(result.Output, "\r\n")
+		result.NativeAnswer = result.Output != "" && stream.deliverable.hasTrailingText()
 		result.DurationMs = time.Since(start).Milliseconds()
 		close(stream.messages)
 		results <- result

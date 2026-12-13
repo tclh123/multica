@@ -3248,6 +3248,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 		}
 		resp.ThreadName = issue.Title
+		// Keep the first user message self-contained. Large bodies are read
+		// through issue get rather than inflating the claim or clipping text.
+		if !task.TriggerCommentID.Valid && len(issue.Description.String) <= 32<<10 {
+			resp.IssueDescription = &issue.Description.String
+		}
 		issueNumber = issue.Number
 
 		// Issue-state delta (MUL-7344). Every field below already sits on the
@@ -5040,10 +5045,11 @@ func (h *Handler) ReportTaskProgress(w http.ResponseWriter, r *http.Request) {
 
 // CompleteTask marks a running task as completed.
 type TaskCompleteRequest struct {
-	PRURL     string `json:"pr_url"`
-	Output    string `json:"output"`
-	SessionID string `json:"session_id"` // Claude session ID for future resumption
-	WorkDir   string `json:"work_dir"`   // working directory used during execution
+	NativeAnswer bool   `json:"native_answer,omitempty"`
+	PRURL        string `json:"pr_url"`
+	Output       string `json:"output"`
+	SessionID    string `json:"session_id"` // Claude session ID for future resumption
+	WorkDir      string `json:"work_dir"`   // working directory used during execution
 	// DurableWorkDir is the configured project directory that replaces a
 	// disposable task worktree after the daemon confirms the worktree is gone.
 	DurableWorkDir string `json:"durable_work_dir,omitempty"`

@@ -43,6 +43,7 @@ const (
 // untouched and reported on every replay pass; downgrading must never delete a
 // payload merely because the older binary cannot decode it.
 type persistedTerminalTaskReport struct {
+	NativeAnswer          bool      `json:"native_answer,omitempty"`
 	Version               int       `json:"version"`
 	CreatedAt             time.Time `json:"created_at"`
 	Kind                  string    `json:"kind"`
@@ -138,6 +139,7 @@ func persistedTerminalReport(report terminalTaskReport, createdAt time.Time) (pe
 		Kind:                  kind,
 		TaskID:                report.taskID,
 		Output:                report.output,
+		NativeAnswer:          report.nativeAnswer,
 		BranchName:            report.branchName,
 		ErrorMessage:          report.errorMessage,
 		SessionID:             report.sessionID,
@@ -169,6 +171,7 @@ func (record persistedTerminalTaskReport) terminalReport() (terminalTaskReport, 
 		kind:                  kind,
 		taskID:                record.TaskID,
 		output:                record.Output,
+		nativeAnswer:          record.NativeAnswer,
 		branchName:            record.BranchName,
 		errorMessage:          record.ErrorMessage,
 		sessionID:             record.SessionID,

@@ -3620,7 +3620,7 @@ read line
 printf '%s\n' "$line" > "$(dirname "$0")/turn-start.json"
 echo '{"jsonrpc":"2.0","id":3,"result":{}}'
 echo '{"jsonrpc":"2.0","method":"turn/started","params":{"threadId":"thr_prior","turn":{"id":"turn-current"}}}'
-echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"thr_prior","turnId":"turn-current","item":{"type":"agentMessage","id":"msg-current","text":"Continued"}}}'
+echo '{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"thr_prior","turnId":"turn-current","item":{"type":"agentMessage","id":"msg-current","text":"Continued","phase":"final_answer"}}}'
 echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_prior","turn":{"id":"turn-current","status":"completed"}}}'
 `)
 
@@ -3630,7 +3630,7 @@ echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"thr_prior
 		Timeout:                   5 * time.Second,
 		SemanticInactivityTimeout: 5 * time.Second,
 	})
-	if result.Status != "completed" || result.SessionID != "thr_prior" || result.ResumeRejected || result.Output != "Continued" {
+	if result.Status != "completed" || result.SessionID != "thr_prior" || result.ResumeRejected || !result.NativeAnswer || result.Output != "Continued" {
 		t.Fatalf("expected successful continuation of the original thread, got %+v", result)
 	}
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(fakePath), "turn-start.json"))
