@@ -91,7 +91,7 @@ func testAntigravityWorktreeResume(t *testing.T, disruption string, wantMethods 
 	task := Task{
 		ID: "first-task", WorkspaceID: "test-workspace", IssueID: "issue", IssueIdentifier: "T-275",
 		RuntimeID: "runtime", AgentID: "agent", AuthToken: "mat_test",
-		Agent: &AgentData{ID: "agent", Name: "acp-agent", CustomArgs: []string{"--multica-antigravity-acp"}, CustomEnv: map[string]string{
+		Agent: &AgentData{ID: "agent", Name: "acp-agent", Instructions: "fixture-owner-rule", CustomArgs: []string{"--multica-antigravity-acp"}, CustomEnv: map[string]string{
 			"TEST_AGY_ACP_EXECUTABLE": executable, "TEST_AGY_ACP_FIXTURE": fixture,
 			"TEST_AGY_ACP_DISRUPTION": disruption, "GORACE": "atexit_sleep_ms=0",
 		}},
@@ -213,7 +213,10 @@ func TestAntigravityWorktreeFakeACP(t *testing.T) {
 			ID     json.RawMessage `json:"id"`
 			Method string          `json:"method"`
 			Params struct {
-				Cwd       string `json:"cwd"`
+				Cwd    string `json:"cwd"`
+				Prompt []struct {
+					Text string `json:"text"`
+				} `json:"prompt"`
 				SessionID string `json:"sessionId"`
 			} `json:"params"`
 		}
@@ -264,6 +267,12 @@ func TestAntigravityWorktreeFakeACP(t *testing.T) {
 			}
 			reply(map[string]string{"sessionId": session})
 		case "session/prompt":
+			if _, err := os.Lstat(filepath.Join(cwd, "AGENTS.md")); !os.IsNotExist(err) {
+				t.Fatalf("unexpected runtime file: %v", err)
+			}
+			if len(req.Params.Prompt) != 1 || strings.Count(req.Params.Prompt[0].Text, "fixture-owner-rule") != 1 {
+				t.Fatal("missing or duplicate owner instructions")
+			}
 			cmd := exec.Command("/bin/pwd", "-P")
 			cmd.Dir = cwd
 			out, err := cmd.CombinedOutput()

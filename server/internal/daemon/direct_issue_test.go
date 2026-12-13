@@ -53,6 +53,7 @@ func TestDirectIssueBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ctx.BriefInPrompt = true
 	ctx.DirectIssueReply = true
 	brief, err := execenv.InjectRuntimeConfig(dir, "codex", ctx)
 	if err != nil {

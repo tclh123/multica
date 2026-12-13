@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/daemon/execenv"
@@ -176,6 +177,17 @@ func buildContextReceipt(in contextReceiptInput) ContextReceipt {
 		SHA256: receiptHash(in.RuntimeBrief),
 	}
 	switch {
+	case in.TaskCtx.BriefInPrompt:
+		brief.Delivery, brief.Load = ReceiptDeliveryPrompt, ReceiptLoadDelivered
+		// The UI sums top-level prompt sources. Account for the brief
+		// separately even when a selected skill follows it on the wire.
+		if in.RuntimeBrief != "" {
+			before, after, found := strings.Cut(in.Prompt, "\n\n"+in.RuntimeBrief)
+			if found {
+				in.Prompt = before + "\n\n" + after
+				r.PromptBytes = len(in.Prompt)
+			}
+		}
 	case in.InlineBrief:
 		// Inline wins over the file: providerNeedsInlineSystemPrompt exists
 		// because these runtimes do not read the file the daemon also writes.
