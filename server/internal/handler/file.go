@@ -546,12 +546,7 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			}
 			params.ChatSessionID = session.ID
 		}
-		// task_id upload: an agent producing an image/file for its chat reply.
-		// The row is tagged with the producing task and its chat session so
-		// CompleteTask can bind it to the assistant message it synthesizes.
-		// Gate: the request must come from a task-scoped token, the form task_id
-		// must equal that token's task, the caller must be that task's agent,
-		// and it must be a chat task (has a chat_session_id).
+		// Task uploads remain drafts until the server publishes the reply.
 		if taskID := r.FormValue("task_id"); taskID != "" {
 			// Authoritative task-token boundary (load-bearing, mirrors
 			// chat_history.go:chatHistorySession). X-Task-ID is only trustworthy
@@ -592,14 +587,22 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusForbidden, "task_id upload requires the task's own agent")
 				return
 			}
-			if !task.ChatSessionID.Valid {
-				writeError(w, http.StatusBadRequest, "task_id upload requires a chat task")
+			switch {
+			case task.ChatSessionID.Valid:
+				params.ChatSessionID = task.ChatSessionID
+			case task.IssueID.Valid && task.Status == "running":
+				if params.IssueID.Valid || params.CommentID.Valid || params.ChatSessionID.Valid {
+					writeError(w, http.StatusBadRequest, "task reply uploads cannot specify another owner")
+					return
+				}
+				if !h.requireIssueIDVisible(w, r, workspaceID, task.IssueID, http.StatusForbidden, "invalid task issue") {
+					return
+				}
+			default:
+				writeError(w, http.StatusBadRequest, "task_id upload requires a chat or running issue task")
 				return
 			}
 			params.TaskID = task.ID
-			// Bind the session too so reads (groupChatMessageAttachments) and
-			// GC classify the row consistently before it gains a message id.
-			params.ChatSessionID = task.ChatSessionID
 		}
 
 		// Every field is validated; check the storage limit before writing
@@ -645,6 +648,13 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			att, err = wakeupWrite(h, r, func(q *db.Queries) (db.CreateAttachmentRow, error) {
+				if params.TaskID.Valid && !params.ChatSessionID.Valid {
+					if _, err := q.LockIssueUploadTask(r.Context(), db.LockIssueUploadTaskParams{
+						TaskID: params.TaskID, AgentID: params.UploaderID,
+					}); err != nil {
+						return db.CreateAttachmentRow{}, err
+					}
+				}
 				return q.CreateAttachment(r.Context(), params)
 			})
 		}
@@ -652,6 +662,15 @@ func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 			if writeRequestCancellation(w, r, err) {
 				// The record write may have committed. Deleting uploaded bytes
 				// could leave a committed attachment pointing at a missing object.
+				return
+			}
+			if params.TaskID.Valid && !params.ChatSessionID.Valid {
+				if errors.Is(err, pgx.ErrNoRows) {
+					h.deleteS3Objects(r.Context(), []string{link})
+					writeError(w, http.StatusConflict, "issue task already ended")
+				} else {
+					writeError(w, http.StatusInternalServerError, "could not stage reply attachment")
+				}
 				return
 			}
 			slog.Error("failed to create attachment record", "error", err)

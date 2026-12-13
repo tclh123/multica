@@ -389,7 +389,8 @@ before creating a sub-issue.
 
 ## Charts and files in a comment
 
-Where content goes decides how it shows:
+For automatic replies, run `multica attachment upload <path>` once per file, then answer directly.
+Use the flags below only when posting a comment manually.
 
 - **In the body, rendered in place** — a fenced ` ```html ` or ` ```mermaid `
   block in the comment content. It renders inside the comment with a title

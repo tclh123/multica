@@ -28,7 +28,7 @@ func TestDirectIssueReply(t *testing.T) {
 	task.IssueStatus = "in_review"
 	task.NewCommentsDeltaKnown = true
 	prompt = BuildPrompt(task, "codex", opt)
-	if !strings.HasPrefix(prompt, task.TriggerCommentContent) || !strings.Contains(prompt, "--parent reply") || strings.Contains(prompt, "reply.md") || strings.Contains(prompt, "issue get") || strings.Contains(prompt, "issue comment list") {
+	if !strings.HasPrefix(prompt, task.TriggerCommentContent) || !strings.Contains(prompt, "multica attachment upload <path>") || strings.Contains(prompt, "comment add") || strings.Contains(prompt, "--parent") || strings.Contains(prompt, "reply.md") || strings.Contains(prompt, "issue get") || strings.Contains(prompt, "issue comment list") {
 		t.Fatal(prompt)
 	}
 	task.PriorSessionResumeUnavailable = true

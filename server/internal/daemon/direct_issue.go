@@ -68,5 +68,5 @@ func writeIssueContext(b *strings.Builder, task Task, resumed, direct bool) {
 		return
 	}
 	b.WriteString("Reply directly. Multica posts your final answer here automatically. Do not post a separate comment. ")
-	fmt.Fprintf(b, "Only for attachments, send the full reply once via `multica issue comment add %s%s --content-file <file> --attachment <path>` instead.\n", id, parent)
+	b.WriteString("For each file to include, run `multica attachment upload <path>` before answering. Files appear with your final answer automatically.\n")
 }

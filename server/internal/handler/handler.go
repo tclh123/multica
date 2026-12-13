@@ -588,6 +588,13 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	}
 	h.PRRefresh = ghsnapshot.NewManager(ghClient, queries, txStarter, h.broadcastPRSnapshotApplied)
 	taskSvc.PRSnapshotsEnabled = h.PRRefresh.Enabled()
+	taskSvc.ReplyAttachments = func(files []db.Attachment) any {
+		out := make([]AttachmentResponse, len(files))
+		for i, file := range files {
+			out[i] = h.attachmentToResponse(file, attachmentURLModeSigned)
+		}
+		return out
+	}
 
 	return h
 }

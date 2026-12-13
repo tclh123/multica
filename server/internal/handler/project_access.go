@@ -292,6 +292,13 @@ func (h *Handler) attachmentInHiddenProject(ctx context.Context, hidden projecta
 // issue) in a project the caller cannot see.
 func (h *Handler) requireAttachmentVisible(w http.ResponseWriter, r *http.Request, workspaceID string, att db.Attachment) bool {
 	if !att.IssueID.Valid && !att.CommentID.Valid {
+		if att.TaskID.Valid && !att.ChatSessionID.Valid && !att.ChatMessageID.Valid {
+			// Issue drafts are private to the producing run until the comment commits.
+			if r.Header.Get("X-Actor-Source") != "task_token" || r.Header.Get("X-Task-ID") != uuidToString(att.TaskID) {
+				writeError(w, http.StatusNotFound, "attachment not found")
+				return false
+			}
+		}
 		// Outside any issue (docs, chat): a guest (MUL-9420) sees nothing
 		// outside its projects, except what it uploaded itself, such as an
 		// image in a comment it has not posted yet.
