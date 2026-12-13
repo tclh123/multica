@@ -74,7 +74,7 @@ func TestAntigravityACPStreamAndResume(t *testing.T) {
 			opts := ExecOptions{Cwd: cwd, Model: "claude-sonnet-test", Timeout: 5 * time.Second}
 			newSession := startFakeAntigravityACP(t, t.Context(), "new", opts)
 			result, messages := collectAntigravityACP(t, newSession)
-			if result.Status != "completed" || result.SessionID != "session-1" || result.Output != "Final\n\nanswer answer answer" {
+			if result.Status != "completed" || result.SessionID != "session-1" || !result.NativeAnswer || result.Output != "Final\n\nanswer answer answer" {
 				t.Fatalf("new result = %+v", result)
 			}
 			if got := result.Usage["claude-sonnet-test"]; got.InputTokens != 17 || got.OutputTokens != 4 || got.CostUSDTicks != 0 {

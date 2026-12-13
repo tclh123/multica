@@ -192,6 +192,8 @@ func TestClaimTaskByRuntime_RecordsItsOwnIssueSnapshot(t *testing.T) {
 	const name = "Issue snapshot write agent"
 	agentID, issueID := createClaimReclaimAgentAndIssue(t, ctx, runtimeID, name)
 
+	const body = "Explain the bug and show an example."
+	dbfx.Exec(t, "UPDATE issue SET description=$1 WHERE id=$2", body, issueID)
 	// No trigger comment: this is the assignment path.
 	taskID := dbfx.Task(t, agentID, testutil.Cols{
 		"runtime_id": runtimeID,
@@ -200,7 +202,13 @@ func TestClaimTaskByRuntime_RecordsItsOwnIssueSnapshot(t *testing.T) {
 
 	req := newOwnerDaemonRequest("POST", "/api/daemon/runtimes/"+runtimeID+"/tasks/claim", nil)
 	req = withURLParam(req, "runtimeId", runtimeID)
-	testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK)
+	var response struct {
+		Task *AgentTaskResponse `json:"task"`
+	}
+	testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK).JSON(&response)
+	if response.Task == nil || response.Task.IssueDescription == nil || *response.Task.IssueDescription != body {
+		t.Fatal("missing original assignment body")
+	}
 
 	var raw []byte
 	if err := testPool.QueryRow(ctx, `SELECT issue_snapshot FROM agent_task_queue WHERE id = $1`, taskID).Scan(&raw); err != nil {

@@ -5469,11 +5469,12 @@ func TestReportTaskResult_CompletedHitsCompleteEndpoint(t *testing.T) {
 
 	d := &Daemon{client: NewClient(srv.URL), logger: slog.Default()}
 	d.reportTaskResult(context.Background(), "task-1", TaskResult{
-		Status:     "completed",
-		Comment:    "all good",
-		BranchName: "agent/foo",
-		SessionID:  "ses-1",
-		WorkDir:    "/tmp/foo",
+		Status:       "completed",
+		Comment:      "all good",
+		BranchName:   "agent/foo",
+		NativeAnswer: true,
+		SessionID:    "ses-1",
+		WorkDir:      "/tmp/foo",
 	}, slog.Default())
 
 	rec.mu.Lock()
@@ -5483,6 +5484,9 @@ func TestReportTaskResult_CompletedHitsCompleteEndpoint(t *testing.T) {
 	}
 	if rec.payload["output"] != "all good" {
 		t.Errorf("output: got %v", rec.payload["output"])
+	}
+	if rec.payload["native_answer"] != true {
+		t.Error("missing native answer marker")
 	}
 	if rec.payload["branch_name"] != "agent/foo" {
 		t.Errorf("branch_name: got %v", rec.payload["branch_name"])

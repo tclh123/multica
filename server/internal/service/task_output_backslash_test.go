@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -119,6 +120,45 @@ func TestCompleteTaskFallbackCommentBackslashes(t *testing.T) {
 			f.QueryRow(t, "SELECT content FROM comment WHERE issue_id=$1 AND source_task_id=$2", issue, taskID).Scan(&got)
 			if got != tc.want {
 				t.Errorf("stored fallback comment = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCompleteTaskNativeIssueAnswer(t *testing.T) {
+	f, s, issue, agent := conditionFixture(t)
+	f.Cleanup(t, "DELETE FROM comment WHERE issue_id=$1", issue)
+	parent := f.Comment(t, util.UUIDToString(issue), "Can you explain?")
+	body := "## Findings\n\n" + strings.Repeat("paragraph, ", 950) + "\n\n`a\\nb`"
+	for _, tc := range []struct {
+		name           string
+		native, manual bool
+		want           string
+	}{
+		{"full reply", true, false, body},
+		{"unclassified stream", false, false, oversizedFallbackCommentNotice},
+		{"already delivered", true, true, "attached reply"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Another run by the same agent may have replied since this
+			// one started. Only a reply attributed to this run counts.
+			id := f.Task(t, agent, testutil.Cols{
+				"issue_id": issue, "trigger_comment_id": parent,
+				"status": "running", "started_at": testutil.Raw("now() - interval '1 minute'"),
+				"context": "{}", "runtime_id": testutil.Raw("(SELECT runtime_id FROM agent WHERE id='" + agent + "')"),
+			})
+			if tc.manual {
+				f.Comment(t, util.UUIDToString(issue), "attached reply", testutil.Cols{"parent_id": parent, "source_task_id": id, "author_type": "agent", "author_id": agent})
+			}
+			output, _ := json.Marshal(protocol.TaskCompletedPayload{Output: body, NativeAnswer: tc.native})
+			if _, err := s.Tasks.CompleteTask(t.Context(), parseTestUUID(t, id), output, "", "", "", false, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			var count int
+			f.QueryRow(t, "SELECT count(*), coalesce(max(content),'') FROM comment WHERE issue_id=$1 AND source_task_id=$2 AND parent_id=$3", issue, id, parent).Scan(&count, &got)
+			if count != 1 || got != tc.want {
+				t.Fatalf("got %d replies (%d bytes), want 1 (%d bytes)", count, len(got), len(tc.want))
 			}
 		})
 	}

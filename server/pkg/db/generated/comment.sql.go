@@ -673,7 +673,8 @@ SELECT EXISTS (
     WHERE issue_id = $1
       AND author_type = 'agent'
       AND author_id = $2
-      AND created_at >= $3
+      AND (source_task_id = $3
+           OR (source_task_id IS NULL AND created_at >= $4))
       AND deleted_at IS NULL
 ) AS commented
 `
@@ -681,11 +682,17 @@ SELECT EXISTS (
 type HasAgentCommentedSinceParams struct {
 	IssueID  pgtype.UUID        `json:"issue_id"`
 	AuthorID pgtype.UUID        `json:"author_id"`
+	TaskID   pgtype.UUID        `json:"task_id"`
 	Since    pgtype.Timestamptz `json:"since"`
 }
 
 func (q *Queries) HasAgentCommentedSince(ctx context.Context, arg HasAgentCommentedSinceParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasAgentCommentedSince, arg.IssueID, arg.AuthorID, arg.Since)
+	row := q.db.QueryRow(ctx, hasAgentCommentedSince,
+		arg.IssueID,
+		arg.AuthorID,
+		arg.TaskID,
+		arg.Since,
+	)
 	var commented bool
 	err := row.Scan(&commented)
 	return commented, err

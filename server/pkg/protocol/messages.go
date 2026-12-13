@@ -234,9 +234,10 @@ type TaskUsageUpdatedPayload struct {
 
 // TaskCompletedPayload is sent from daemon to server when a task finishes.
 type TaskCompletedPayload struct {
-	TaskID string `json:"task_id"`
-	PRURL  string `json:"pr_url,omitempty"`
-	Output string `json:"output,omitempty"`
+	NativeAnswer bool   `json:"native_answer,omitempty"`
+	TaskID       string `json:"task_id"`
+	PRURL        string `json:"pr_url,omitempty"`
+	Output       string `json:"output,omitempty"`
 }
 
 // ChatQuickActionsPayload supplements one completed chat turn with the

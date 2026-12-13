@@ -1766,6 +1766,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 
 		outputMu.Lock()
 		finalOutput := codexDeliverableOutput(output)
+		nativeAnswer := output.finalAnswer != ""
 		outputMu.Unlock()
 
 		// Codex sometimes omits usage from JSON-RPC notifications, and can also
@@ -1778,6 +1779,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		resCh <- Result{
 			Status:                       finalStatus,
 			Output:                       finalOutput,
+			NativeAnswer:                 nativeAnswer,
 			Error:                        finalError,
 			SessionID:                    threadID,
 			DurationMs:                   duration.Milliseconds(),

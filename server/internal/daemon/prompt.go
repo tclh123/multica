@@ -70,7 +70,17 @@ func perTurnContextBlocks(task Task, opts promptOpts) string {
 	if opts.restartedAfterMerge {
 		b.WriteString("The previous changes were merged. This checkout starts from the updated repository HEAD. Use the current working directory and recheck files before editing.\n\n")
 	}
-	b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
+	if opts.directIssueReply && opts.worktreeBranch != "" && opts.worktreeBase != "" {
+		fmt.Fprintf(&b, "Stay on `%s` and keep `%s` as an ancestor. Commit intended changes explicitly. ", opts.worktreeBranch, opts.worktreeBase)
+		if opts.worktreeCommitsAllLeftovers {
+			b.WriteString("After resolving this merge all non-ignored leftovers are auto-committed, even after your commits. ")
+		} else {
+			b.WriteString("Non-ignored leftovers are auto-committed if you make no commit, otherwise saved separately. ")
+		}
+		b.WriteString("Auto-commits bypass hooks. Remove your scratch files.\n\n")
+	} else {
+		b.WriteString(buildWorktreeBranchBlock(opts.worktreeBranch, opts.worktreeBase, opts.worktreeCommitsAllLeftovers))
+	}
 	if task.PriorSessionResumeUnavailable {
 		b.WriteString(sessionContinuityNoticeFor(task))
 	}
@@ -144,6 +154,7 @@ func buildJoinedWakeupsBlock(notes string) string {
 // daemon's own execution context can answer. Kept behind PromptOption so the
 // common BuildPrompt(task, provider) call sites stay unchanged.
 type promptOpts struct {
+	directIssueReply            bool
 	sharedLocalDirectory        bool
 	skillDirectories            map[string]string
 	omitChatMessage             bool
@@ -388,8 +399,16 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 		return buildQuickCreatePrompt(task)
 	}
 	var b strings.Builder
-	b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
-	fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
+	if opts.directIssueReply {
+		if task.IssueDescription != nil {
+			fmt.Fprintf(&b, "%s\n\n%s\n\n", task.ThreadName, *task.IssueDescription)
+		} else if task.ThreadName != "" {
+			fmt.Fprintf(&b, "%s\n\n", task.ThreadName)
+		}
+	} else {
+		b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
+		fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
+	}
 	// Assignment handoff is run-scoped data from legacy clients. Keep it in the
 	// per-turn prompt rather than the cached runtime brief (MUL-5377).
 	if task.HandoffNote != "" {
@@ -398,6 +417,10 @@ func buildPromptBodyWithOptions(task Task, provider string, opts promptOpts) str
 			fmt.Fprintf(&b, "> %s\n", line)
 		}
 		b.WriteString("\n")
+	}
+	if opts.directIssueReply {
+		writeIssueContext(&b, task, false)
+		return b.String()
 	}
 	fmt.Fprintf(&b, "Start by running `multica issue get %s --output json` to understand your task, then complete it.\n", task.IssueID)
 	// Workflow step 2 owns the catch-up rule for every issue turn; this line
@@ -511,8 +534,10 @@ func buildCommentPrompt(task Task, provider string) string {
 
 func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) string {
 	var b strings.Builder
-	b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
-	fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
+	if !opts.directIssueReply {
+		b.WriteString("You are running as a local coding agent for a Multica workspace.\n\n")
+		fmt.Fprintf(&b, "Your assigned issue ID is: %s\n\n", task.IssueID)
+	}
 	// A real resume: the latest turn's session comes back. Shared by the
 	// edited-comment notes (MUL-8218) and the reading pointers below.
 	resumed := task.PriorSessionID != "" && !task.PriorSessionResumeUnavailable
@@ -537,16 +562,21 @@ func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) 
 		// that run's transcript is what this session resumes. Say which version
 		// is current; the work already done is not undone by the edit.
 		editedSinceResume := resumed && task.TriggerCommentEditedAt != ""
+		plain := opts.directIssueReply && !editedSinceResume && task.TriggerAuthorType == "member"
 		if editedSinceResume {
 			fmt.Fprintf(&b, "[EDITED COMMENT] %s edited a comment after your previous run in this session started. Focus on THIS comment — do not confuse it with previous ones:\n\n", authorLabel)
-		} else {
+		} else if !plain {
 			fmt.Fprintf(&b, "[NEW COMMENT] %s just left a new comment. Focus on THIS comment — do not confuse it with previous ones:\n\n", authorLabel)
 		}
 		quote := task.TriggerCommentContent
 		if quote == "" {
 			quote = "(explicit skill selection only — the selected link was consumed by the skill invocation)"
 		}
-		fmt.Fprintf(&b, "> %s\n\n", quote)
+		if plain {
+			fmt.Fprintf(&b, "%s\n\n", quote)
+		} else {
+			fmt.Fprintf(&b, "> %s\n\n", quote)
+		}
 		if editedSinceResume {
 			b.WriteString(buildEditedTriggerNote(task))
 		}
@@ -640,6 +670,10 @@ func buildCommentPromptWithOptions(task Task, provider string, opts promptOpts) 
 	// here so the quoted comments above can drop the links already acted on.
 	if block := explicitSkillSelectionBlock(task, opts.chatSkillRefs, opts.skillDirectories); block != "" {
 		b.WriteString(block)
+	}
+	if opts.directIssueReply {
+		writeIssueContext(&b, task, resumed)
+		return b.String()
 	}
 	// Issue-reading pointer (MUL-7344). Same gate as the comment hint below —
 	// `resumed` is computed once for both, so one turn can never claim the

@@ -29,6 +29,7 @@ func TestTerminalReportStoreRoundTripAndPermissions(t *testing.T) {
 		kind:                  terminalTaskReportComplete,
 		taskID:                "task-private",
 		output:                "private final answer",
+		nativeAnswer:          true,
 		branchName:            "agent/private",
 		sessionID:             "session-private",
 		workDir:               "/private/workdir",
