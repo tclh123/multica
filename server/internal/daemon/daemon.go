@@ -7095,11 +7095,11 @@ func sameExistingDir(a, b string) bool {
 }
 
 // codexWorktreeResumeEligible permits a changed cwd only when the prepared
-// local_directory worktree continues this conversation's branch and Codex has
+// local_directory worktree continues or restarts its owned branch and Codex has
 // a stable conversation-scoped session store. In-place and managed tasks keep
 // the existing same-directory rule.
 func codexWorktreeResumeEligible(env *execenv.Environment, store string) bool {
-	return env != nil && env.LocalWorktree != nil && env.LocalWorktree.Continued && env.CodexHome != "" && store != ""
+	return env != nil && env.LocalWorktree != nil && (env.LocalWorktree.Continued || env.LocalWorktree.RestartedAfterMerge) && env.CodexHome != "" && store != ""
 }
 
 // encodeClaudeCwd mirrors Claude Code's on-disk projects directory naming: it
@@ -8844,7 +8844,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		if localAssignment.UsesWorktree() {
 			prepParams.LocalWorktree = &execenv.LocalWorktreeParams{LocalPath: localAssignment.AbsPath}
 			if source := task.LocalWorktreeResumeSource; source != nil && task.PriorSessionID != "" &&
-				provider == "antigravity" && agent.AntigravityUsesACP(agentCustomArgs) &&
+				((provider == "antigravity" && agent.AntigravityUsesACP(agentCustomArgs)) ||
+					// A read-only turn leaves no branch record. Reuse its verified
+					// cwd just like ACP, subject to the normal Codex rollout check.
+					(provider == "codex" && source.Branch == "" && execenv.CodexSessionStorePath(d.cfg.Profile, taskCtx) != "")) &&
 				sameExistingDir(source.LocalPath, localAssignment.RealPath) {
 				owner := execenv.EnvRootOwner{WorkspaceID: task.WorkspaceID, TaskID: source.RootTaskID}
 				resumeRoot, resumeErr := execenv.LocalWorktreeResumeRoot(d.cfg.WorkspacesRoot, task.PriorWorkDir, owner)
@@ -8865,7 +8868,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 					}
 				}
 				if resumeErr != nil {
-					taskLog.Info("local_directory: prior ACP worktree unavailable", "error", resumeErr)
+					taskLog.Info("local_directory: prior worktree unavailable", "error", resumeErr)
 				}
 			}
 			// Take the per-path mutex for the snapshot alone, then hand it
@@ -9214,6 +9217,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// the daemon cannot record either (#9404).
 	if env.LocalWorktree != nil {
 		promptOptions = append(promptOptions, WithWorktreeBranch(env.LocalWorktree.Branch, env.LocalWorktree.BaseCommit))
+		if env.LocalWorktree.RestartedAfterMerge {
+			promptOptions = append(promptOptions, func(o *promptOpts) { o.restartedAfterMerge = true })
+		}
 		// The branch block's rule for uncommitted files has one exception,
 		// decided by the same predicate Finalize uses (#9788 review).
 		if env.LocalWorktree.CommitsAllLeftovers() {
