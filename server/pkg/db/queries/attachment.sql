@@ -163,6 +163,7 @@ SET chat_message_id = sqlc.arg(chat_message_id),
     chat_session_id = sqlc.arg(chat_session_id)
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
+  AND (task_id IS NULL OR chat_session_id IS NOT NULL)
   AND comment_id IS NULL
   AND chat_message_id IS NULL
   AND source_context_id IS NULL
@@ -235,6 +236,7 @@ ORDER BY created_at ASC;
 SELECT id FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND issue_id IS NULL
+  AND (task_id IS NULL OR chat_session_id IS NOT NULL)
   AND source_context_id IS NULL
   AND id = ANY(sqlc.arg(attachment_ids)::uuid[])
 ORDER BY id
@@ -299,6 +301,7 @@ WITH linked AS (
   SET issue_id = sqlc.arg(issue_id)
   WHERE attachment.workspace_id = sqlc.arg(workspace_id)
     AND attachment.issue_id IS NULL
+    AND (task_id IS NULL OR chat_session_id IS NOT NULL)
     AND attachment.source_context_id IS NULL
     AND attachment.id = ANY(sqlc.arg(attachment_ids)::uuid[])
   RETURNING attachment.issue_id
@@ -382,3 +385,29 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 SELECT COALESCE(SUM(size_bytes), 0)::bigint AS used_bytes
 FROM attachment
 WHERE workspace_id = sqlc.arg(workspace_id);
+
+-- name: LockIssueUploadTask :one
+-- After storage finishes, serialize the draft insert with task completion.
+SELECT id FROM agent_task_queue
+WHERE id = @task_id AND agent_id = @agent_id AND status = 'running'
+  AND issue_id IS NOT NULL AND chat_session_id IS NULL
+FOR UPDATE;
+
+-- name: LockIssueReplyAttachments :many
+SELECT a.id FROM attachment a
+JOIN issue i ON i.id = @issue_id AND i.workspace_id = a.workspace_id
+WHERE a.task_id = @task_id AND a.uploader_type = 'agent' AND a.uploader_id = @agent_id
+  AND a.issue_id IS NULL AND a.comment_id IS NULL
+  AND a.chat_session_id IS NULL AND a.chat_message_id IS NULL
+  AND a.source_context_id IS NULL
+ORDER BY a.created_at, a.id
+FOR UPDATE OF a;
+
+-- name: BindIssueReplyAttachments :execrows
+UPDATE attachment
+SET issue_id = @issue_id, comment_id = @comment_id, task_id = NULL
+WHERE workspace_id = @workspace_id AND task_id = @task_id
+  AND uploader_type = 'agent' AND uploader_id = @agent_id
+  AND id = ANY(@attachment_ids::uuid[])
+  AND issue_id IS NULL AND comment_id IS NULL
+  AND chat_session_id IS NULL AND chat_message_id IS NULL AND source_context_id IS NULL;

@@ -53,6 +53,40 @@ func (q *Queries) BindChatAttachmentsToMessage(ctx context.Context, arg BindChat
 	return items, nil
 }
 
+const bindIssueReplyAttachments = `-- name: BindIssueReplyAttachments :execrows
+UPDATE attachment
+SET issue_id = $1, comment_id = $2, task_id = NULL
+WHERE workspace_id = $3 AND task_id = $4
+  AND uploader_type = 'agent' AND uploader_id = $5
+  AND id = ANY($6::uuid[])
+  AND issue_id IS NULL AND comment_id IS NULL
+  AND chat_session_id IS NULL AND chat_message_id IS NULL AND source_context_id IS NULL
+`
+
+type BindIssueReplyAttachmentsParams struct {
+	IssueID       pgtype.UUID   `json:"issue_id"`
+	CommentID     pgtype.UUID   `json:"comment_id"`
+	WorkspaceID   pgtype.UUID   `json:"workspace_id"`
+	TaskID        pgtype.UUID   `json:"task_id"`
+	AgentID       pgtype.UUID   `json:"agent_id"`
+	AttachmentIds []pgtype.UUID `json:"attachment_ids"`
+}
+
+func (q *Queries) BindIssueReplyAttachments(ctx context.Context, arg BindIssueReplyAttachmentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bindIssueReplyAttachments,
+		arg.IssueID,
+		arg.CommentID,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.AgentID,
+		arg.AttachmentIds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const bindUploaderDraftAttachmentsToIssue = `-- name: BindUploaderDraftAttachmentsToIssue :execrows
 UPDATE attachment
 SET issue_id = $1
@@ -554,6 +588,7 @@ SET chat_message_id = $1,
     chat_session_id = $2
 WHERE workspace_id = $3
   AND issue_id IS NULL
+  AND (task_id IS NULL OR chat_session_id IS NOT NULL)
   AND comment_id IS NULL
   AND chat_message_id IS NULL
   AND source_context_id IS NULL
@@ -651,6 +686,7 @@ WITH linked AS (
   SET issue_id = $1
   WHERE attachment.workspace_id = $2
     AND attachment.issue_id IS NULL
+    AND (task_id IS NULL OR chat_session_id IS NOT NULL)
     AND attachment.source_context_id IS NULL
     AND attachment.id = ANY($3::uuid[])
   RETURNING attachment.issue_id
@@ -1347,6 +1383,7 @@ const lockAttachmentsForIssueLink = `-- name: LockAttachmentsForIssueLink :many
 SELECT id FROM attachment
 WHERE workspace_id = $1
   AND issue_id IS NULL
+  AND (task_id IS NULL OR chat_session_id IS NOT NULL)
   AND source_context_id IS NULL
   AND id = ANY($2::uuid[])
 ORDER BY id
@@ -1382,6 +1419,63 @@ func (q *Queries) LockAttachmentsForIssueLink(ctx context.Context, arg LockAttac
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockIssueReplyAttachments = `-- name: LockIssueReplyAttachments :many
+SELECT a.id FROM attachment a
+JOIN issue i ON i.id = $1 AND i.workspace_id = a.workspace_id
+WHERE a.task_id = $2 AND a.uploader_type = 'agent' AND a.uploader_id = $3
+  AND a.issue_id IS NULL AND a.comment_id IS NULL
+  AND a.chat_session_id IS NULL AND a.chat_message_id IS NULL
+  AND a.source_context_id IS NULL
+ORDER BY a.created_at, a.id
+FOR UPDATE OF a
+`
+
+type LockIssueReplyAttachmentsParams struct {
+	IssueID pgtype.UUID `json:"issue_id"`
+	TaskID  pgtype.UUID `json:"task_id"`
+	AgentID pgtype.UUID `json:"agent_id"`
+}
+
+func (q *Queries) LockIssueReplyAttachments(ctx context.Context, arg LockIssueReplyAttachmentsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockIssueReplyAttachments, arg.IssueID, arg.TaskID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockIssueUploadTask = `-- name: LockIssueUploadTask :one
+SELECT id FROM agent_task_queue
+WHERE id = $1 AND agent_id = $2 AND status = 'running'
+  AND issue_id IS NOT NULL AND chat_session_id IS NULL
+FOR UPDATE
+`
+
+type LockIssueUploadTaskParams struct {
+	TaskID  pgtype.UUID `json:"task_id"`
+	AgentID pgtype.UUID `json:"agent_id"`
+}
+
+// After storage finishes, serialize the draft insert with task completion.
+func (q *Queries) LockIssueUploadTask(ctx context.Context, arg LockIssueUploadTaskParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, lockIssueUploadTask, arg.TaskID, arg.AgentID)
+	var id pgtype.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lockUnboundAttachmentsForCommentLink = `-- name: LockUnboundAttachmentsForCommentLink :many

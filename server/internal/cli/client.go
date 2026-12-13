@@ -576,7 +576,7 @@ func (c *APIClient) UploadIssueAttachment(ctx context.Context, fileData []byte, 
 
 	// Honor a longer context deadline for large files: callers widen the
 	// context for uploads, which the default client timeout would shadow.
-	// Same shape as UploadChatAttachment / UploadFileWithURL.
+	// Same shape as UploadTaskAttachment / UploadFileWithURL.
 	httpClient := c.HTTPClient
 	if deadline, ok := ctx.Deadline(); ok {
 		remaining := time.Until(deadline)
@@ -608,11 +608,11 @@ func (c *APIClient) UploadIssueAttachment(ctx context.Context, fileData []byte, 
 	return result, nil
 }
 
-// UploadChatAttachment uploads a file via multipart form to /api/upload-file
-// tagged with a chat task (task_id). The server binds the row to the assistant
+// UploadTaskAttachment uploads a file via multipart form to /api/upload-file
+// tagged with the current chat or issue task (task_id). The server binds the row to the assistant
 // reply that task produces on completion. Returns the full AttachmentResponse
 // (id + markdown_url) so the agent can embed the image inline in its reply.
-func (c *APIClient) UploadChatAttachment(ctx context.Context, fileData []byte, filename, taskID string) (AttachmentResponse, error) {
+func (c *APIClient) UploadTaskAttachment(ctx context.Context, fileData []byte, filename, taskID string) (AttachmentResponse, error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 

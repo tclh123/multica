@@ -37,6 +37,9 @@ import (
 )
 
 type TaskService struct {
+	// Use the HTTP layer's attachment representation for live comment events.
+	ReplyAttachments func([]db.Attachment) any
+
 	// RecordMemberActivity enables the member_delegation_day ledger, which
 	// only feeds self-host telemetry. Off unless the server enables telemetry
 	// at startup, so DO_NOT_TRACK stops collection, not just delivery.
@@ -4846,6 +4849,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	// task inside the completion transaction below. It is broadcast (chat:done)
 	// only after the transaction commits.
 	var chatAssistantMsg *db.ChatMessage
+	var reply *attachedIssueReply
 	var queuedChat []db.AgentTaskQueue
 	if err := s.runInTx(ctx, func(qtx *db.Queries) error {
 		if err := lockChatSessionForTaskWrite(ctx, qtx, taskID); err != nil {
@@ -4924,6 +4928,12 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 				return fmt.Errorf("write chat assistant outcome: %w", err)
 			}
 			chatAssistantMsg = msg
+		} else if t.IssueID.Valid {
+			reply, err = writeAttachedIssueReply(ctx, qtx, t, result)
+			if err != nil {
+				// ErrNoRows here must not be mistaken for a replay of the status transition.
+				return fmt.Errorf("write attached issue reply: %v", err)
+			}
 		}
 		return nil
 	}); err != nil {
@@ -4970,49 +4980,14 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 	// tasks, TriggerCommentID threads the fallback under the original comment;
 	// for assignment-triggered tasks it is NULL and the fallback is top-level.
 	// Chat tasks have no IssueID and are handled separately below.
-	if task.IssueID.Valid {
-		suppressNoActionComment, err := HasSquadLeaderNoActionEvaluationForTask(ctx, s.Queries, task)
+	if reply != nil {
+		s.publishAgentComment(ctx, reply.issue, reply.created, reply.files)
+	} else if task.IssueID.Valid {
+		body, ok, err := issueCompletionBody(ctx, s.Queries, task, result, false)
 		if err != nil {
-			slog.Warn("checking squad leader no_action evaluation failed",
-				"task_id", util.UUIDToString(task.ID),
-				"issue_id", util.UUIDToString(task.IssueID),
-				"agent_id", util.UUIDToString(task.AgentID),
-				"error", err,
-			)
-		}
-		agentCommented, _ := s.Queries.HasAgentCommentedSince(ctx, db.HasAgentCommentedSinceParams{
-			TaskID:   task.ID,
-			IssueID:  task.IssueID,
-			AuthorID: task.AgentID,
-			Since:    task.StartedAt,
-		})
-		// A scheduled wakeup check that found nothing new ends with a check-in
-		// instead of a comment (see IssueWakeupService.CheckIn).
-		if !suppressNoActionComment && !agentCommented && !HasWakeupCheckin(task) {
-			var payload protocol.TaskCompletedPayload
-			if err := json.Unmarshal(result, &payload); err == nil {
-				if payload.Output != "" {
-					// A provider-selected reply is already formatted. Legacy
-					// outputs can be escaped blobs or entire tool transcripts.
-					body := payload.Output
-					if !payload.NativeAnswer {
-						body = util.DecodeEscapedAgentOutput(body)
-					}
-					if !payload.NativeAnswer && task.TriggerCommentID.Valid && isTrivialDoneOutput(body) {
-						slog.Warn("suppressing trivial comment-trigger fallback output",
-							"task_id", util.UUIDToString(task.ID),
-							"issue_id", util.UUIDToString(task.IssueID),
-							"agent_id", util.UUIDToString(task.AgentID),
-						)
-					} else {
-						content := redact.Text(body)
-						if !payload.NativeAnswer {
-							content = truncateFallbackCommentBody(content, maxSynthesizedFallbackCommentRunes)
-						}
-						s.createAgentComment(ctx, task.IssueID, task.AgentID, content, "comment", task.TriggerCommentID, task.ID)
-					}
-				}
-			}
+			slog.Warn("check issue completion reply", "task_id", util.UUIDToString(task.ID), "error", err)
+		} else if ok {
+			s.createAgentComment(ctx, task.IssueID, task.AgentID, body, "comment", task.TriggerCommentID, task.ID)
 		}
 	}
 
@@ -8097,18 +8072,6 @@ func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID p
 	if err != nil {
 		return
 	}
-	// Resolve the thread root for thread-level side effects without overwriting
-	// parentID. The stored parent_id must remain the exact comment being replied
-	// to; recursive thread reads recover the root when needed.
-	var rootComment *db.Comment
-	if parentID.Valid {
-		if root, err := s.Queries.GetThreadRoot(ctx, db.GetThreadRootParams{
-			CommentID:   parentID,
-			WorkspaceID: issue.WorkspaceID,
-		}); err == nil {
-			rootComment = &root
-		}
-	}
 	created, err := s.Queries.CreateComment(ctx, db.CreateCommentParams{
 		ID:           dbid.NewV7(),
 		IssueID:      issueID,
@@ -8123,9 +8086,29 @@ func (s *TaskService) createAgentComment(ctx context.Context, issueID, agentID p
 	if err != nil {
 		return
 	}
+	s.publishAgentComment(ctx, issue, created, nil)
+}
+
+func (s *TaskService) publishAgentComment(ctx context.Context, issue db.Issue, created db.CreateCommentRow, files []db.Attachment) {
+	parentID, agentID, sourceTaskID := created.ParentID, created.AuthorID, created.SourceTaskID
+	// Resolve the thread root for thread-level side effects without overwriting
+	// parentID. The stored parent_id must remain the exact comment being replied
+	// to; recursive thread reads recover the root when needed.
+	var rootComment *db.Comment
+	if parentID.Valid {
+		if root, err := s.Queries.GetThreadRoot(ctx, db.GetThreadRootParams{
+			CommentID:   parentID,
+			WorkspaceID: issue.WorkspaceID,
+		}); err == nil {
+			rootComment = &root
+		}
+	}
 	comment := created.Comment()
 	commentFields := commentEventFields(comment)
 	commentFields["revision"] = comment.Revision
+	if len(files) > 0 && s.ReplyAttachments != nil {
+		commentFields["attachments"] = s.ReplyAttachments(files)
+	}
 	s.Bus.Publish(events.Event{
 		Type:        protocol.EventCommentCreated,
 		WorkspaceID: util.UUIDToString(issue.WorkspaceID),

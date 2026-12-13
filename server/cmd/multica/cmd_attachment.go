@@ -34,13 +34,11 @@ var attachmentDownloadCmd = &cobra.Command{
 
 var attachmentUploadCmd = &cobra.Command{
 	Use:   "upload <path>",
-	Short: "Upload a file to attach to your chat reply",
-	Long: `Upload a local file so it is attached to the reply of the current chat task.
-
-Intended for agents running inside a chat task: the file is tagged with the
-task and, when the task completes, the server binds it to the assistant reply
-it produces — it appears as an attachment card below your reply even if you
-paste nothing. The command also returns a markdown snippet you may paste on its
+	Short: "Upload a file for the current task reply",
+	Long: `Upload one local file for the current chat or automatic issue reply.
+Run once per file before answering. The server attaches the files when
+the task completes. No separate comment or markdown link is needed.
+The command also returns a markdown snippet you may paste on its
 own line to place the item: files use !file[name](url) (a card), images use
 ![name](url) (inline).
 
@@ -57,7 +55,7 @@ func init() {
 	attachmentCmd.AddCommand(attachmentUploadCmd)
 
 	attachmentDownloadCmd.Flags().StringP("output-dir", "o", ".", "Directory to save the downloaded file")
-	attachmentUploadCmd.Flags().String("task", "", "Chat task id to attach to (defaults to MULTICA_TASK_ID)")
+	attachmentUploadCmd.Flags().String("task", "", "Task id to attach to (defaults to MULTICA_TASK_ID)")
 }
 
 func runAttachmentUpload(cmd *cobra.Command, args []string) error {
@@ -71,7 +69,7 @@ func runAttachmentUpload(cmd *cobra.Command, args []string) error {
 		taskID = client.TaskID
 	}
 	if taskID == "" {
-		return fmt.Errorf("no chat task in context: run inside a chat task (MULTICA_TASK_ID set) or pass --task <id>")
+		return fmt.Errorf("no task in context: run inside an agent task (MULTICA_TASK_ID set) or pass --task <id>")
 	}
 
 	path := args[0]
@@ -86,7 +84,7 @@ func runAttachmentUpload(cmd *cobra.Command, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cli.AtLeastAPITimeout(60*time.Second))
 	defer cancel()
 
-	att, err := client.UploadChatAttachment(ctx, data, path, taskID)
+	att, err := client.UploadTaskAttachment(ctx, data, path, taskID)
 	if err != nil {
 		return fmt.Errorf("upload attachment: %w", err)
 	}
