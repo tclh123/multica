@@ -668,20 +668,42 @@ func TestChatOutputDoesNotRequireIssueComment(t *testing.T) {
 	}
 }
 
-// The Output section for issue tasks must forbid mid-run progress
-// comments and require the single final result comment. Guards the
-// MUL-3605 regression where a review agent surfaced its progress
-// narration as the result instead of posting a conclusion. (The
-// pre-existing "Final results MUST be delivered … invisible without it"
-// and "state the outcome, not the process" lines already carry the
-// mandatory-comment and no-process-dump halves.) Chat / quick-create /
-// autopilot kinds keep their own delivery channels and must NOT inherit
-// this rule. Runs both the legacy and slim paths.
+// The daemon owns delivery. Agent and workspace instructions own writing style.
+func TestRuntimeBriefLeavesResponseStyleToAgent(t *testing.T) {
+	for name, ctx := range map[string]TaskContextForEnv{
+		"assignment": {IssueID: "issue-1"},
+		"comment":    {IssueID: "issue-1", TriggerCommentID: "comment-1"},
+		"chat":       {ChatSessionID: "chat-1"},
+		"autopilot":  {AutopilotRunID: "run-1"},
+	} {
+		for _, provider := range []string{"codex", "antigravity"} {
+			t.Run(name+"/"+provider, func(t *testing.T) {
+				const preference = "Explain the cause and evidence."
+				ctx.AgentInstructions = preference
+				out := buildMetaSkillContent(provider, ctx)
+				if !strings.Contains(out, preference) || !strings.Contains(out, "## Output") {
+					t.Fatal("missing agent preference or delivery instructions")
+				}
+				for _, directive := range []string{
+					"Keep comments concise", "state the outcome, not the process",
+					"Post only your final result", "Keep responses concise",
+					"Respond conversationally", "Keep it concise and state the outcome",
+				} {
+					if strings.Contains(out, directive) {
+						t.Errorf("unexpected style instruction %q", directive)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Keep the single end-of-turn delivery policy separate from the content of the reply.
 func TestOutputForbidsMidRunProgressComments(t *testing.T) {
 	wantPhrases := []string{
-		"Post only your final result, before this turn exits",
+		"Before this turn exits, post one comment",
 		"one reply per thread when the per-turn message lists several threads",
-		"Do NOT post progress updates",
+		"Do NOT post separate progress comments",
 	}
 	issueCtxs := map[string]TaskContextForEnv{
 		"assignment": {IssueID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},
