@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useEffect, useMemo } from "react";
+import { toast } from "sonner";
 import { cn } from "@multica/ui/lib/utils";
 import { Info } from "@multica/ui/icons";
 import { useCurrentWorkspace } from "@multica/core/paths";
@@ -195,6 +196,11 @@ function CommentInput({ issueId, onSubmit, onAccepted, onEditAnnotation, annotat
       // A preview still catching up with an edited @mention can name a
       // recipient this comment no longer addresses: never stop a run on it.
       const previewMatches = triggerPreview.isCurrent && commentTriggerPreviewSignature(content) === commentTriggerPreviewSignature(composedContent);
+      const fresh = recipients.length === 1 && recipients[0]?.action === "fresh";
+      if (fresh && !previewMatches) {
+        toast.error(t(($) => $.reply.recipients_changed));
+        return false;
+      }
       const restartTaskIds = previewMatches ? routing.restartTaskIds : [];
       if (!(await stopRunsBeforeSend(restartTaskIds))) return false;
       // Flush the editor's pending debounce before snapshotting — a late flush
@@ -210,7 +216,7 @@ function CommentInput({ issueId, onSubmit, onAccepted, onEditAnnotation, annotat
         .filter((a) => contentReferencesAttachment(content, a))
         .map((a) => a.id);
       return onSubmit(
-        content,
+        fresh && !/^\/fresh(?:\s|$)/.test(content) ? `/fresh\n\n${content}` : content,
         activeIds.length > 0 ? activeIds : undefined,
         suppressAgentIds.length > 0 ? suppressAgentIds : undefined,
         steerTaskIds.length > 0 ? steerTaskIds : undefined,

@@ -864,13 +864,13 @@ function CommentRow({
           enableHoverCard
           showStatusDot
         />
-        <span className="cursor-pointer text-body font-medium">
+        <span data-run-author className="cursor-pointer text-body font-medium">
           {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
         </span>
         <Tooltip>
           <TooltipTrigger
             render={
-              <span className="text-label text-muted-foreground cursor-default">
+              <span className="text-label text-muted-foreground cursor-default whitespace-nowrap">
                 {timeAgo(entry.created_at)}
               </span>
             }
@@ -1478,7 +1478,7 @@ function CommentCardImpl({
                     enableHoverCard
                     showStatusDot
                   />
-                  <span className="shrink-0 cursor-pointer text-body font-medium">
+                  <span data-run-author className="shrink-0 cursor-pointer text-body font-medium">
                     {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
                   </span>
                   <Tooltip>

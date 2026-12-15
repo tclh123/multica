@@ -270,6 +270,7 @@ const (
 // reportTerminalTask gives the durable outbox one insertion point without
 // revisiting every task exit when it is added.
 type terminalTaskReport struct {
+	contextUsage   *agent.ContextUsage
 	nativeAnswer   bool
 	kind           terminalTaskReportKind
 	taskID         string
@@ -6772,6 +6773,7 @@ func (d *Daemon) reportTaskResult(ctx context.Context, taskID string, result Tas
 			taskID:                taskID,
 			output:                result.Comment,
 			nativeAnswer:          result.NativeAnswer,
+			contextUsage:          result.ContextUsage,
 			branchName:            result.BranchName,
 			sessionID:             result.SessionID,
 			workDir:               result.WorkDir,
@@ -6921,7 +6923,7 @@ func (d *Daemon) sendTerminalTaskReport(ctx context.Context, report terminalTask
 	}
 	switch report.kind {
 	case terminalTaskReportComplete:
-		return d.client.completeTaskWithRetrySchedule(ctx, report.taskID, report.output, report.branchName, report.sessionID, report.workDir, report.sessionRolloutMissing, report.retiredSessionID, report.durableWorkDir, report.nativeAnswer, schedule)
+		return d.client.completeTaskWithRetrySchedule(ctx, report.taskID, report.output, report.branchName, report.sessionID, report.workDir, report.sessionRolloutMissing, report.retiredSessionID, report.durableWorkDir, report.nativeAnswer, report.contextUsage, schedule)
 	case terminalTaskReportFail:
 		return d.client.failTaskWithRetrySchedule(ctx, report.taskID, report.errorMessage, report.sessionID, report.workDir, report.branchName, report.failureReason, report.sessionRolloutMissing, report.retiredSessionID, report.durableWorkDir, schedule)
 	default:
@@ -8847,7 +8849,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 		if localAssignment.UsesWorktree() {
 			prepParams.LocalWorktree = &execenv.LocalWorktreeParams{LocalPath: localAssignment.AbsPath}
-			if source := task.LocalWorktreeResumeSource; source != nil && task.PriorSessionID != "" &&
+			if source := task.LocalWorktreeResumeSource; source != nil && (task.PriorSessionID != "" || task.FreshConversation) &&
 				((provider == "antigravity" && agent.AntigravityUsesACP(agentCustomArgs)) ||
 					// A read-only turn leaves no branch record. Reuse its verified
 					// cwd just like ACP, subject to the normal Codex rollout check.
@@ -9843,6 +9845,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// Convert agent usage map to task usage entries. Same conversion the live
 	// flush above uses, so both reports write the same rows.
 	usageEntries := taskUsageEntries(provider, result.Usage)
+	// Include empty/explicit-reply completions as well as native replies.
+	defer func() {
+		if taskResult.Status == "completed" && task.IssueID != "" {
+			taskResult.ContextUsage = result.ContextUsage
+		}
+	}()
 
 	// MUL-5305: withhold a Codex session whose rollout never reached the per-issue
 	// store, for ANY terminal state — including `completed`, since a completed

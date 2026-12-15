@@ -674,6 +674,29 @@ describe("comment composers", () => {
     });
   });
 
+  it("starts a fresh conversation only for the selected reply", async () => {
+    apiListTasksByIssue.mockResolvedValue([]);
+    apiPreviewCommentTriggers.mockResolvedValue({
+      agents: [{ id: "agent-1", name: "Lambda", source: "thread_parent", reason: "" }],
+    });
+    const onSubmit = vi.fn().mockResolvedValue("reply-new");
+    const { container } = renderWithProviders(
+      <ReplyInput issueId="issue-1" parentId="comment-1" avatarType="member" avatarId="user-1"
+        onSubmit={onSubmit} />,
+    );
+    activateComposer("reply-composer-shell");
+    fireEvent.change(screen.getByTestId("editor"), { target: { value: "only fix web" } });
+    await chooseRecipientAction("Lambda trigger: Will start when sent", /New session/);
+    await screen.findByText("New session");
+    fireEvent.click(getSubmitButton(container));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("/fresh\n\nonly fix web", undefined, undefined, undefined));
+    expect(apiCancelTask).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId("editor"), { target: { value: "continue" } });
+    await screen.findByText("Will start when sent");
+    fireEvent.click(getSubmitButton(container));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith("continue", undefined, undefined, undefined));
+  }, 15000);
+
   it("steers the thread's running turn by default, and stops it first to start over", async () => {
     const turn = {
       id: "turn-1", agent_id: "agent-1", issue_id: "issue-1", status: "running", priority: 0,

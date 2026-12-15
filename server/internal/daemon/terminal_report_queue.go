@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/multica-ai/multica/server/pkg/agent"
 )
 
 const (
@@ -43,20 +45,21 @@ const (
 // untouched and reported on every replay pass; downgrading must never delete a
 // payload merely because the older binary cannot decode it.
 type persistedTerminalTaskReport struct {
-	NativeAnswer          bool      `json:"native_answer,omitempty"`
-	Version               int       `json:"version"`
-	CreatedAt             time.Time `json:"created_at"`
-	Kind                  string    `json:"kind"`
-	TaskID                string    `json:"task_id"`
-	Output                string    `json:"output,omitempty"`
-	BranchName            string    `json:"branch_name,omitempty"`
-	ErrorMessage          string    `json:"error,omitempty"`
-	SessionID             string    `json:"session_id,omitempty"`
-	WorkDir               string    `json:"work_dir,omitempty"`
-	DurableWorkDir        string    `json:"durable_work_dir,omitempty"`
-	FailureReason         string    `json:"failure_reason,omitempty"`
-	SessionRolloutMissing bool      `json:"session_rollout_missing,omitempty"`
-	RetiredSessionID      string    `json:"retired_session_id,omitempty"`
+	ContextUsage          *agent.ContextUsage `json:"context_usage,omitempty"`
+	NativeAnswer          bool                `json:"native_answer,omitempty"`
+	Version               int                 `json:"version"`
+	CreatedAt             time.Time           `json:"created_at"`
+	Kind                  string              `json:"kind"`
+	TaskID                string              `json:"task_id"`
+	Output                string              `json:"output,omitempty"`
+	BranchName            string              `json:"branch_name,omitempty"`
+	ErrorMessage          string              `json:"error,omitempty"`
+	SessionID             string              `json:"session_id,omitempty"`
+	WorkDir               string              `json:"work_dir,omitempty"`
+	DurableWorkDir        string              `json:"durable_work_dir,omitempty"`
+	FailureReason         string              `json:"failure_reason,omitempty"`
+	SessionRolloutMissing bool                `json:"session_rollout_missing,omitempty"`
+	RetiredSessionID      string              `json:"retired_session_id,omitempty"`
 
 	PermanentRejectionCount   int        `json:"permanent_rejection_count,omitempty"`
 	FirstPermanentRejectionAt *time.Time `json:"first_permanent_rejection_at,omitempty"`
@@ -140,6 +143,7 @@ func persistedTerminalReport(report terminalTaskReport, createdAt time.Time) (pe
 		TaskID:                report.taskID,
 		Output:                report.output,
 		NativeAnswer:          report.nativeAnswer,
+		ContextUsage:          report.contextUsage,
 		BranchName:            report.branchName,
 		ErrorMessage:          report.errorMessage,
 		SessionID:             report.sessionID,
@@ -172,6 +176,7 @@ func (record persistedTerminalTaskReport) terminalReport() (terminalTaskReport, 
 		taskID:                record.TaskID,
 		output:                record.Output,
 		nativeAnswer:          record.NativeAnswer,
+		contextUsage:          record.ContextUsage,
 		branchName:            record.BranchName,
 		errorMessage:          record.ErrorMessage,
 		sessionID:             record.SessionID,

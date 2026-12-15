@@ -505,6 +505,15 @@ html[data-resizing] [data-right-sidebar-panel] {
 /* Each block owns only its own author/body, excluding nested replies.
  * Keep space reserved and keyboard access intact when mouse actions fade out.
  * Portaled menus hold their trigger visible even after focus leaves the block. */
+/* Keep run metadata on one line when an agent name is long. */
+[data-run-author]:has(~ [data-run-id] [data-run-context]) {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 [data-comment-actions] {
   transition: opacity 120ms ease-out;
 }

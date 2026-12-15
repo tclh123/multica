@@ -1670,11 +1670,12 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			runCtx.Err() == nil
 
 		var u TokenUsage
+		var occupancy *ContextUsage
 		var cleanupConfirmed bool
 		if parked {
 			// Read usage before parking: the next turn to acquire the process
 			// resets it.
-			u = c.turnUsage()
+			u, occupancy = c.turnUsage()
 			proc.threadID = threadID
 			b.cfg.WarmPool.Park("codex", threadID, proc)
 		} else {
@@ -1684,7 +1685,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			// lets codex flush OTEL telemetry; a stuck process is killed via the
 			// process-group SIGKILL.
 			cleanupConfirmed = proc.Close()
-			u = c.turnUsage()
+			u, occupancy = c.turnUsage()
 		}
 
 		if processExitErr != nil {
@@ -1784,6 +1785,7 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 			SessionID:                    threadID,
 			DurationMs:                   duration.Milliseconds(),
 			Usage:                        usageMap,
+			ContextUsage:                 occupancy,
 			codexStartupRefreshRetrySafe: startupRefreshRetrySafe,
 		}
 	}()
@@ -2331,8 +2333,9 @@ type codexClient struct {
 	notificationProtocol string // "unknown", "legacy", "raw"
 	turnCompleted        bool
 
-	usageMu sync.Mutex
-	usage   TokenUsage // accumulated from turn events
+	contextUsage ContextUsage
+	usageMu      sync.Mutex
+	usage        TokenUsage // accumulated from turn events
 	// usageTotal is the last accepted cumulative v2 usage snapshot for the
 	// active turn. Comparing later snapshots against it makes replay and
 	// duplicate delivery idempotent while retaining multi-response turns.
@@ -3788,6 +3791,8 @@ func (c *codexClient) updateThreadTokenUsage(params map[string]any) {
 	total := codexRawTokenUsageFromV2(totalMap)
 	delta := codexRawTokenUsageFromV2(last)
 	c.usageMu.Lock()
+	// last already includes cached input and reasoning. total accumulates across calls.
+	c.contextUsage.observe(codexInt64(last, "totalTokens"), codexInt64(tokenUsage, "modelContextWindow"))
 	if c.usageTotalSet {
 		delta = subtractCodexRawTokenUsage(total, c.usageTotal)
 	}

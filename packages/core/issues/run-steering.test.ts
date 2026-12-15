@@ -84,3 +84,15 @@ describe("recipient actions", () => {
     expect(routing).toEqual({ steerTaskIds: [steerable.task.id], suppressAgentIds: ["b"], restartTaskIds: ["turn-c"] });
   });
 });
+
+it("offers fresh conversation only for an idle single recipient without changing the default", () => {
+  const opts = { canStartFresh: true, canSteer: true, canRestart: true, steerByDefault: true };
+  const idle = agentRunState([], "agent");
+  expect(recipientActions(idle, opts)).toEqual(["start", "fresh", "skip"]);
+  expect(resolveRecipientAction(idle, undefined, opts)).toBe("start");
+  expect(resolveRecipientAction(idle, "fresh", opts)).toBe("fresh");
+  expect(recipientActions(idle, { ...opts, canStartFresh: false })).not.toContain("fresh");
+  for (const status of ["running", "queued"] as const) {
+    expect(recipientActions(agentRunState([task({ status })], "agent"), opts)).not.toContain("fresh");
+  }
+});

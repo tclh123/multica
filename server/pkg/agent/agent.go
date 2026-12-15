@@ -315,8 +315,34 @@ type TokenUsage struct {
 // int64 all the way to the database instead of drifting through float64.
 const CostUSDTicksPerUSD = 10_000_000_000
 
+// ContextUsage describes occupancy, independent of billable token totals.
+// Peak belongs to this run only. A changed window starts a new series.
+type ContextUsage struct {
+	Used   int64 `json:"used"`
+	Window int64 `json:"window"`
+	Peak   int64 `json:"peak"`
+}
+
+func (s *ContextUsage) observe(used, window int64) {
+	if window <= 0 || used <= 0 {
+		return
+	}
+	if window != s.Window {
+		s.Peak = 0
+	}
+	s.Used, s.Window, s.Peak = used, window, max(s.Peak, used)
+}
+
+func (s ContextUsage) snapshot() *ContextUsage {
+	if s.Window == 0 {
+		return nil
+	}
+	return &s
+}
+
 // Result is the final outcome after an agent session completes.
 type Result struct {
+	ContextUsage *ContextUsage
 	// NativeAnswer marks a selected reply, never a transcript or tool output.
 	NativeAnswer bool
 	Status       string // "completed", "failed", "aborted", "timeout", "cancelled"

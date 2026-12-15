@@ -310,6 +310,7 @@ func (b *antigravityBackend) executeACP(ctx context.Context, prompt string, opts
 			cfg.Logger.Debug("agy acp process exited", "error", exitErr)
 		}
 		result.Usage = c.liveUsage()
+		result.ContextUsage = stream.contextUsage.snapshot()
 		result.Output, _ = stream.deliverable.result()
 		result.Output = strings.TrimRight(result.Output, "\r\n")
 		result.NativeAnswer = result.Output != "" && stream.deliverable.hasTrailingText()
@@ -513,6 +514,7 @@ func antigravityACPToolName(name, title, kind string) string {
 // All stream state lives on the ACP reader. Text frames carry deltas without
 // event IDs. Identical deltas can be intentional, unlike repeated tool IDs.
 type antigravityACPStream struct {
+	contextUsage    ContextUsage
 	messages        chan Message
 	deliverable     acpDeliverableTracker
 	tools           map[string]antigravityACPTool
@@ -544,6 +546,10 @@ func (s *antigravityACPStream) acceptUpdate(updateType string, data json.RawMess
 	case "agent_message_chunk", "agent_thought_chunk":
 		s.replyOpen.Store(true)
 	case "usage_update":
+		var sample struct{ Used, Size int64 }
+		if json.Unmarshal(data, &sample) == nil {
+			s.contextUsage.observe(sample.Used, sample.Size)
+		}
 		s.replyOpen.Store(false)
 	default:
 		return true
