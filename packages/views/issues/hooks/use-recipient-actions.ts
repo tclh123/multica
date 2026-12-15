@@ -90,6 +90,8 @@ export function useRecipientActions({
     const opts = {
       canSteer: allowSteer && !hasAttachments,
       canRestart: allowSteer,
+      // The visible /fresh directive belongs to the entire comment.
+      canStartFresh: allowSteer && agents.length === 1,
       steerByDefault: state.kind === "running" && steerByDefault(state.task),
     };
     return {

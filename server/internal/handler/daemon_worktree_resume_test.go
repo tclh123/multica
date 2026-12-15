@@ -9,14 +9,18 @@ import (
 )
 
 func TestClaimTaskAntigravityWorktreeResumeSource(t *testing.T) {
-	checkWorktreeResumeSource(t, "antigravity", "agent/latest-branch")
+	checkWorktreeResumeSource(t, "antigravity", "agent/latest-branch", false)
 }
 
 func TestClaimTaskCodexReadOnlyWorktreeResumeSource(t *testing.T) {
-	checkWorktreeResumeSource(t, "codex", "")
+	checkWorktreeResumeSource(t, "codex", "", false)
 }
 
-func checkWorktreeResumeSource(t *testing.T, provider, branch string) {
+func TestFreshConversationWorktree(t *testing.T) {
+	t.Run("codex", func(t *testing.T) { checkWorktreeResumeSource(t, "codex", "", true) })
+	t.Run("acp", func(t *testing.T) { checkWorktreeResumeSource(t, "antigravity", "agent/latest-branch", true) })
+}
+func checkWorktreeResumeSource(t *testing.T, provider, branch string, fresh bool) {
 	t.Helper()
 	daemonID := provider + "-worktree-resume-daemon"
 	const repo = "/local/project"
@@ -56,7 +60,13 @@ func checkWorktreeResumeSource(t *testing.T, provider, branch string) {
 	addHistory(runtimeID, otherIssue, "/wrong/issue", "wrong", "now() - interval '3 hours'")
 	first := addHistory(runtimeID, issueID, repo, "agent/old-name", "now() - interval '2 hours'")
 	addHistory(runtimeID, issueID, repo, branch, "now() - interval '1 hour'")
-	dbfx.Task(t, agentID, testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "priority": 1000})
+	fields := testutil.Cols{"runtime_id": runtimeID, "issue_id": issueID, "priority": 1000}
+	wantSession := session
+	if fresh {
+		fields["trigger_comment_id"] = dbfx.Comment(t, issueID, "/fresh\n\nReview this change")
+		wantSession = ""
+	}
+	dbfx.Task(t, agentID, fields)
 
 	req := newOwnerDaemonRequest(http.MethodPost, "/api/daemon/runtimes/"+runtimeID+"/claim", nil)
 	req = testutil.WithURLParams(req, "runtimeId", runtimeID)
@@ -65,8 +75,11 @@ func checkWorktreeResumeSource(t *testing.T, provider, branch string) {
 		Task *AgentTaskResponse `json:"task"`
 	}
 	testutil.Call(t, testHandler.ClaimTaskByRuntime, req).Want(http.StatusOK).JSON(&resp)
-	if resp.Task == nil || resp.Task.PriorSessionID != session || resp.Task.PriorWorkDir != cwd {
+	if resp.Task == nil || resp.Task.PriorSessionID != wantSession || resp.Task.PriorWorkDir != cwd {
 		t.Fatalf("claim did not select the expected session/cwd pair: %+v", resp.Task)
+	}
+	if fresh && (!resp.Task.FreshConversation || resp.Task.TriggerCommentContent != "Review this change" || resp.Task.NewCommentsSince != "") {
+		t.Fatalf("unexpected fresh brief: %+v", resp.Task)
 	}
 	want := protocol.LocalWorktreeResumeSource{RootTaskID: first, LocalPath: repo, Branch: branch}
 	if source := resp.Task.LocalWorktreeResumeSource; source == nil || *source != want {

@@ -3568,6 +3568,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			resp.TriggerCommentContent = "The newest triggering comment is no longer available. Address every earlier comment included below."
 		}
 
+		// The per-comment directive is distinct from rerunning a failed task.
+		prepareFreshConversation(&resp, task.RetryOfTaskID.Valid || task.RerunOfTaskID.Valid)
 		// Resolve the prior agent session / workdir to resume.
 		if task.RerunOfTaskID.Valid && !service.IsFreshRerun(*task) {
 			// Manual retry: resume precisely from the source task the user
@@ -3674,13 +3676,18 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			applyFreshSessionRetryWorkdir(*task, &resp, requestHasClientCapability(r, protocol.DaemonCapabilityCheckoutKeepsWorkV1))
 		}
 
+		if resp.FreshConversation {
+			// Still need the source session to verify the prior checkout below.
+			resumeAnchor = nil
+			resp.PriorSessionResumeUnavailable = false
+		}
 		// MUL-8218: a comment edit cancels the affected run and retriggers from
 		// the edited comment, but the new run resumes that run's session, whose
 		// history still quotes the pre-edit text. Tell the agent which version
 		// is current so it does not keep reasoning from the withdrawn one.
 		// Every comment this run delivers is checked, not only the trigger: an
 		// edited comment can be folded behind a newer, unchanged one.
-		if resp.PriorSessionID != "" {
+		if resp.PriorSessionID != "" && !resp.FreshConversation {
 			if loadedTrigger != nil && triggerCommentEditedSince(*loadedTrigger, resumedRunStartedAt) {
 				resp.TriggerCommentEditedAt = loadedTrigger.UpdatedAt.Time.UTC().Format(time.RFC3339)
 				resp.TriggerCommentRevision = loadedTrigger.Revision
@@ -4407,7 +4414,37 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 
 	resp.LocalWorktreeResumeSource = h.localWorktreeResumeSource(r.Context(), *task, runtime, resp)
+	if resp.FreshConversation {
+		resp.PriorSessionID = ""
+	}
 	return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, nil
+}
+
+// Keep /fresh visible in the issue but omit it from the task brief. Ignore
+// quoted commands, agent replies and an empty command. An explicit retry follows
+// its own source session policy, even when the original comment had a directive.
+func prepareFreshConversation(resp *AgentTaskResponse, retry bool) {
+	strip := func(author string, body *string) {
+		if author != "member" {
+			return
+		}
+		text := strings.TrimSpace(*body)
+		rest, ok := strings.CutPrefix(text, "/fresh")
+		if !ok || !strings.HasPrefix(rest, "\n") && !strings.HasPrefix(rest, "\r\n") && !strings.HasPrefix(rest, " ") {
+			return
+		}
+		if message := strings.TrimSpace(rest); message != "" {
+			*body = message
+			if !retry {
+				resp.FreshConversation = true
+			}
+		}
+	}
+	strip(resp.TriggerAuthorType, &resp.TriggerCommentContent)
+	for i := range resp.CoalescedComments {
+		comment := &resp.CoalescedComments[i]
+		strip(comment.AuthorType, &comment.Content)
+	}
 }
 
 func (h *Handler) localWorktreeResumeSource(ctx context.Context, task db.AgentTaskQueue, runtime db.AgentRuntime, resp AgentTaskResponse) *protocol.LocalWorktreeResumeSource {
@@ -5045,11 +5082,12 @@ func (h *Handler) ReportTaskProgress(w http.ResponseWriter, r *http.Request) {
 
 // CompleteTask marks a running task as completed.
 type TaskCompleteRequest struct {
-	NativeAnswer bool   `json:"native_answer,omitempty"`
-	PRURL        string `json:"pr_url"`
-	Output       string `json:"output"`
-	SessionID    string `json:"session_id"` // Claude session ID for future resumption
-	WorkDir      string `json:"work_dir"`   // working directory used during execution
+	ContextUsage *agent.ContextUsage `json:"context_usage,omitempty"`
+	NativeAnswer bool                `json:"native_answer,omitempty"`
+	PRURL        string              `json:"pr_url"`
+	Output       string              `json:"output"`
+	SessionID    string              `json:"session_id"` // Claude session ID for future resumption
+	WorkDir      string              `json:"work_dir"`   // working directory used during execution
 	// DurableWorkDir is the configured project directory that replaces a
 	// disposable task worktree after the daemon confirms the worktree is gone.
 	DurableWorkDir string `json:"durable_work_dir,omitempty"`
@@ -6703,8 +6741,21 @@ func issueTimelineTaskResponse(task AgentTaskResponse) AgentTaskResponse {
 	task.HandoffNote = ""
 	result, _ := task.Result.(map[string]any)
 	task.Result = nil
+	inline := map[string]any{}
 	if comment, ok := result["comment"].(string); ok {
-		task.Result = map[string]any{"comment": comment}
+		inline["comment"] = comment
+	}
+	if usage, ok := result["context_usage"].(map[string]any); ok {
+		// Only project numeric fields, never arbitrary provider output.
+		used, uok := usage["used"].(float64)
+		window, wok := usage["window"].(float64)
+		peak, _ := usage["peak"].(float64)
+		if uok && wok && used > 0 && window > 0 {
+			inline["context_usage"] = agent.ContextUsage{Used: int64(used), Window: int64(window), Peak: int64(max(peak, used))}
+		}
+	}
+	if len(inline) > 0 {
+		task.Result = inline
 	}
 	return task
 }

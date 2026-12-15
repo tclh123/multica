@@ -71,6 +71,7 @@ export type RecipientAction =
   | "restart"
   /** Normal trigger for an idle recipient, or one whose run is still queued. */
   | "start"
+  | "fresh"
   /** Post without triggering this recipient. */
   | "skip";
 
@@ -79,11 +80,13 @@ export interface RecipientActionOptions {
   canSteer: boolean;
   /** False while editing: an edit never stops a run. */
   canRestart: boolean;
+  canStartFresh?: boolean;
   /** Steer by default. The composer sets this for the running turn's own thread. */
   steerByDefault: boolean;
 }
 
 export function recipientActions(state: AgentRunState, opts: RecipientActionOptions): RecipientAction[] {
+  if (state.kind === "idle" && opts.canStartFresh) return ["start", "fresh", "skip"];
   if (state.kind === "idle" || state.kind === "queued") return ["start", "skip"];
   const actions: RecipientAction[] = [];
   if (state.kind === "running" && state.steerable && opts.canSteer) actions.push("steer");

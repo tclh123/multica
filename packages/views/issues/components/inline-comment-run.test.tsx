@@ -516,3 +516,17 @@ describe("InlineCommentRun", () => {
     });
   });
 });
+
+it("shows last context and peak on a posted reply without fetching the transcript", () => {
+  const { rerender } = setup(task({ status: "completed", result: { context_usage: {
+    used: 18791, window: 258400, peak: 248636,
+  } } }), true, "header");
+  const badge = screen.getByRole("button", { name: /Context 7%.*96%/ });
+  expect(badge).toHaveTextContent("↑96%");
+  expect(badge.closest("[data-comment-actions]")).toBeNull();
+  expect(api.listTaskMessages).not.toHaveBeenCalled();
+  rerender(task({ status: "completed", result: { context_usage: { used: 22, window: 0 } } }));
+  expect(screen.queryByText(/Context/)).toBeNull();
+  rerender(task({ status: "completed", result: null }));
+  expect(screen.queryByText(/Context/)).toBeNull();
+});

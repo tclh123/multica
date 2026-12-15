@@ -159,6 +159,7 @@ export function InlineCommentRun({ run, className, viewState, showIdentity = fal
   const stopDialog = <TerminateTaskConfirmDialog open={confirmStop} onOpenChange={setConfirmStop}
     showRunningNote={task.status !== "queued"}
     onConfirm={() => cancel.mutate(task.id, { onError: () => toast.error(t(($) => $.execution_log.cancel_failed)) })} />;
+  const contextBadge = !active && <RunContext result={task.result} />;
   const fullLogButton = <Tooltip>
     <TooltipTrigger render={<Button type="button" size="icon-sm" variant="ghost"
       className="text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50"
@@ -171,8 +172,9 @@ export function InlineCommentRun({ run, className, viewState, showIdentity = fal
   // Before the agent session starts there is no transcript to open.
   const hasTranscript = !PRE_RUN_STATUSES.includes(task.status);
   if (presentation === "header" && showCommentRunInHeader(run)) {
-    return <span className="inline-flex shrink-0" data-comment-actions data-run-id={task.id}>
-      {fullLogButton}
+    return <span className="inline-flex shrink-0 items-center" data-run-id={task.id}>
+      {contextBadge}
+      <span className="inline-flex" data-comment-actions>{fullLogButton}</span>
       {transcript}
     </span>;
   }
@@ -222,6 +224,7 @@ export function InlineCommentRun({ run, className, viewState, showIdentity = fal
           <ChevronRight ref={state.disclosure.chevronRef} aria-hidden className={cn("size-3.5 shrink-0", expanded && "rotate-90")} />
         </button>
         <span className={cn("shrink-0 whitespace-nowrap text-label tabular-nums text-muted-foreground", showIdentity && !active && "@max-[32rem]/run:hidden")}>{elapsed}</span>
+        {contextBadge}
         {hasTranscript && fullLogButton}
         {stopButton}
         {(!hasReply || replacesFailureNotice) && ended && <Button
@@ -257,6 +260,33 @@ export function InlineCommentRun({ run, className, viewState, showIdentity = fal
       {stopDialog}
     </section>
   );
+}
+
+function RunContext({ result }: { result: unknown }) {
+  const { t } = useT("issues");
+  const locale = useLocale();
+  if (!result || typeof result !== "object" || !("context_usage" in result)) return null;
+  const sample = result.context_usage;
+  if (!sample || typeof sample !== "object" || !("used" in sample) || !("window" in sample)) return null;
+  const { used, window: capacity } = sample;
+  if (typeof used !== "number" || typeof capacity !== "number" ||
+      !Number.isSafeInteger(used) || !Number.isSafeInteger(capacity) || used < 0 || capacity <= 0) return null;
+  const peak = "peak" in sample && typeof sample.peak === "number" && Number.isSafeInteger(sample.peak)
+    ? Math.max(used, sample.peak) : used;
+  const percent = (n: number) => Math.round(100 * n / capacity) + "%";
+  const label = t(($) => $.inline_run.context_used, { value: percent(used) });
+  const detail = t(($) => $.inline_run.context_detail, {
+    used: used.toLocaleString(locale), window: capacity.toLocaleString(locale), peak: percent(peak),
+  });
+  return <Tooltip>
+    <TooltipTrigger render={<button type="button" data-run-context aria-label={label + " · " + detail}
+      className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-micro tabular-nums text-muted-foreground hover:text-foreground">
+      <span className="max-md:hidden">{label}</span>
+      <span className="md:hidden">{percent(used)}</span>
+      {percent(peak) !== percent(used) && <span>↑{percent(peak)}</span>}
+    </button>} />
+    <TooltipContent>{detail}</TooltipContent>
+  </Tooltip>;
 }
 
 const PRE_RUN_STATUSES: AgentTask["status"][] = ["queued", "dispatched", "waiting_local_directory"];

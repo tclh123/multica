@@ -103,6 +103,8 @@ function actionLabel(action: RecipientAction, state: AgentRunState, t: IssuesT):
       return t(($) => $.comment.recipient_steer);
     case "after_run":
       return t(($) => $.comment.recipient_after_run);
+    case "fresh":
+      return t(($) => $.comment.recipient_fresh);
     case "restart":
       return t(($) => $.comment.recipient_restart);
     case "skip":
@@ -122,6 +124,8 @@ function actionDescription(action: RecipientAction, entry: RecipientEntry, prese
       return t(($) => $.comment.recipient_steer_desc, { name });
     case "after_run":
       return t(($) => $.comment.recipient_after_run_desc);
+    case "fresh":
+      return t(($) => $.comment.recipient_fresh_desc);
     case "restart":
       return t(($) => $.comment.recipient_restart_desc);
     case "start":
@@ -132,7 +136,7 @@ function actionDescription(action: RecipientAction, entry: RecipientEntry, prese
 }
 
 function chipToneClass(action: RecipientAction): string {
-  if (action === "steer") {
+  if (action === "steer" || action === "fresh") {
     return "border-brand/28 bg-brand/7 text-foreground hover:bg-brand/12 aria-expanded:bg-brand/12 dark:border-brand/45 dark:bg-brand/12 dark:hover:bg-brand/18";
   }
   if (action === "restart") {

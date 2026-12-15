@@ -218,6 +218,11 @@ function ReplyInput({
       // A preview still catching up with an edited @mention can name a
       // recipient this comment no longer addresses: never stop a run on it.
       const previewMatches = triggerPreview.isCurrent && commentTriggerPreviewSignature(content) === commentTriggerPreviewSignature(composedContent);
+      const fresh = recipients.length === 1 && recipients[0]?.action === "fresh";
+      if (fresh && !previewMatches) {
+        toast.error(t(($) => $.reply.recipients_changed));
+        return false;
+      }
       const restartTaskIds = previewMatches ? routing.restartTaskIds : [];
       if (!(await stopRunsBeforeSend(restartTaskIds))) return false;
       if (draftKey) {
@@ -233,7 +238,7 @@ function ReplyInput({
         .filter((a) => contentReferencesAttachment(content, a))
         .map((a) => a.id);
       return onSubmit(
-        content,
+        fresh && !/^\/fresh(?:\s|$)/.test(content) ? `/fresh\n\n${content}` : content,
         activeIds.length > 0 ? activeIds : undefined,
         suppressAgentIds.length > 0 ? suppressAgentIds : undefined,
         steerTaskIds.length > 0 ? steerTaskIds : undefined,
