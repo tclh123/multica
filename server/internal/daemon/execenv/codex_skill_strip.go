@@ -18,12 +18,8 @@ import (
 // into each task's isolated codex-home, which propagates the broken entries
 // into the per-task config and blocks `codex thread/start`.
 //
-// Stripping the whole `[[skills.config]]` array sidesteps the issue: Multica
-// writes the agent's currently assigned skills directly to
-// `codex-home/skills/<name>/SKILL.md`, and Codex auto-discovers them from
-// that directory. The user-level skill registry is irrelevant to a per-task
-// run, so dropping it is both safe and the right scope of isolation.
-//
+// Hydration rebuilds path-based disables from the shared config after
+// workspace skill names are known. Never copy name-only plugin entries.
 // Lines outside `[[skills.config]]` blocks are preserved untouched.
 func stripSkillsConfigEntries(content string) string {
 	if !strings.Contains(content, "[[skills.config]]") {

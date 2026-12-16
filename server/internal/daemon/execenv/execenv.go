@@ -1162,7 +1162,7 @@ func hydrateCodexSkillsTracked(codexHome string, workspaceSkills []SkillContextF
 		}
 	}
 	preparedTask := ApplyPreparedSkillNames(TaskContextForEnv{AgentSkills: workspaceSkills}, preparedSkillNames)
-	return preparedSkillNames, ensureCodexDisabledSkillsConfig(filepath.Join(codexHome, "config.toml"), codexHome, disabledRuntimeSkills, preparedTask.AgentSkills)
+	return preparedSkillNames, ensureCodexDisabledSkillsConfig(resolveSharedCodexHome(), codexHome, disabledRuntimeSkills, preparedTask.AgentSkills)
 }
 
 // GCMetaKind identifies which kind of parent record a task workdir belongs to.
