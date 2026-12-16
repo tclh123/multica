@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 const claudeRuntimeSkillSettingsFile = "claude-runtime-skill-settings.json"
@@ -93,13 +95,56 @@ func prepareClaudeSkillSettings(envRoot string, disabled []RuntimeSkillRefForEnv
 	return path, nil
 }
 
-func ensureCodexDisabledSkillsConfig(configPath, codexHome string, disabled []RuntimeSkillRefForEnv, workspaceSkills []SkillContextForEnv) error {
-	if len(disabled) == 0 {
-		return nil
+// Restore only file-backed opt-outs after stripping the Desktop registry.
+// Shared skills and the plugin cache are discovered via task-local paths.
+func inheritedCodexDisabledPaths(sharedHome, codexHome string, workspaceSkills []SkillContextForEnv) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(sharedHome, "config.toml"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var cfg struct {
+		Skills struct {
+			Config []struct {
+				Path    string
+				Enabled *bool
+			}
+		}
+	}
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse shared Codex skill settings: %w", err)
+	}
+	var paths []string
+	for _, entry := range cfg.Skills.Config {
+		path := filepath.Clean(entry.Path)
+		if entry.Enabled == nil || *entry.Enabled || !filepath.IsAbs(path) || filepath.Base(path) != "SKILL.md" {
+			continue
+		}
+		if rel, err := filepath.Rel(sharedHome, path); err == nil && filepath.IsLocal(rel) {
+			key := filepath.ToSlash(rel)
+			if rest, ok := strings.CutPrefix(key, "skills/"); ok {
+				name, _, _ := strings.Cut(rest, "/")
+				if workspaceClaimsRuntimeSkill(name, workspaceSkills) {
+					continue
+				}
+				path = filepath.Join(codexHome, rel)
+			} else if strings.HasPrefix(key, "plugins/cache/") {
+				path = filepath.Join(codexHome, rel)
+			}
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
+}
+
+func ensureCodexDisabledSkillsConfig(sharedHome, codexHome string, disabled []RuntimeSkillRefForEnv, workspaceSkills []SkillContextForEnv) error {
+	paths, err := inheritedCodexDisabledPaths(sharedHome, codexHome, workspaceSkills)
+	if err != nil {
+		return err
 	}
 	home := ""
-	paths := make([]string, 0, len(disabled))
-	seen := make(map[string]struct{}, len(disabled))
 	for _, skill := range disabled {
 		key, ok := cleanRuntimeSkillKey(skill.Key)
 		if !ok {
@@ -125,21 +170,22 @@ func ensureCodexDisabledSkillsConfig(configPath, codexHome string, disabled []Ru
 		default:
 			continue
 		}
-		if _, exists := seen[skillPath]; exists {
-			continue
-		}
-		seen[skillPath] = struct{}{}
 		paths = append(paths, skillPath)
 	}
 	if len(paths) == 0 {
 		return nil
 	}
-	file, err := os.OpenFile(configPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	file, err := os.OpenFile(filepath.Join(codexHome, "config.toml"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+	seen := make(map[string]bool, len(paths))
 	for _, path := range paths {
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
 		block := "\n[[skills.config]]\npath = " + strconv.Quote(filepath.ToSlash(path)) + "\nenabled = false\n"
 		if _, err := file.WriteString(block); err != nil {
 			return err

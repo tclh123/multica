@@ -74,7 +74,7 @@ func TestTurnBriefDelivery(t *testing.T) {
 					t.Fatalf("unexpected catalog: %s", brief)
 				}
 				checks := map[string][]string{
-					"reply":     {"user request", "final answer here automatically", "multica attachment upload <path>"},
+					"reply":     {"user request", "final answer here automatically", "multica attachment upload <path>", "Skip platform docs for routine issue", "subcommand's --help", "Consult multica-platform only"},
 					"wakeup":    {"[WAKEUP]", "--parent comment-trigger", "keep checking", "issue comment add"},
 					"multi":     {"--parent earlier", "--parent comment-trigger", "other request"},
 					"leader":    {"no_action"},

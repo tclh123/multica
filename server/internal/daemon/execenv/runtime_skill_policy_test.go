@@ -76,7 +76,7 @@ func TestEnsureCodexDisabledSkillsConfig(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte("model = \"gpt-5\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureCodexDisabledSkillsConfig(configPath, root, []RuntimeSkillRefForEnv{
+	if err := ensureCodexDisabledSkillsConfig(t.TempDir(), root, []RuntimeSkillRefForEnv{
 		{Root: "provider", Key: "review"},
 		{Root: "universal", Key: "shared/release"},
 		{Root: "provider", Key: "../escape"},
@@ -116,7 +116,7 @@ func TestRuntimeSkillPoliciesYieldToWorkspaceSkills(t *testing.T) {
 	}
 
 	configPath := filepath.Join(root, "config.toml")
-	if err := ensureCodexDisabledSkillsConfig(configPath, root, []RuntimeSkillRefForEnv{
+	if err := ensureCodexDisabledSkillsConfig(t.TempDir(), root, []RuntimeSkillRefForEnv{
 		{Root: "provider", Key: "review"},
 	}, workspaceSkills); err != nil {
 		t.Fatalf("ensureCodexDisabledSkillsConfig: %v", err)
@@ -125,5 +125,48 @@ func TestRuntimeSkillPoliciesYieldToWorkspaceSkills(t *testing.T) {
 		t.Fatalf("workspace-owned Codex skill was disabled:\n%s", data)
 	} else if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
+	}
+}
+
+func TestCodexHomeInheritsDisabledSkillPathsOnRefresh(t *testing.T) {
+	shared, task := t.TempDir(), t.TempDir()
+	t.Setenv("CODEX_HOME", shared)
+	config := filepath.Join(shared, "config.toml")
+	entry := func(rel string) string {
+		path := filepath.ToSlash(filepath.Join(shared, rel, "SKILL.md"))
+		return "[[skills.config]]\npath = \"" + path + "\"\nenabled = false\n"
+	}
+	plugin := "plugins/cache/vendor/design/1/skills/render"
+	registry := "[[skills.config]]\nname = \"desktop:only\"\nenabled = false\n" +
+		entry("skills/personal") + entry("skills/shared") + entry("skills/duplicate") + entry(plugin) +
+		strings.Replace(entry("skills/active"), "false", "true", 1)
+	for _, source := range []string{registry, ""} {
+		mustWrite(t, config, source)
+		if err := prepareCodexHome(task, testLogger()); err != nil {
+			t.Fatal(err)
+		}
+		_, err := hydrateCodexSkills(task, []SkillContextForEnv{{Name: "shared", Content: "Workspace skill"}},
+			[]RuntimeSkillRefForEnv{{Root: "provider", Key: "duplicate"}}, testLogger())
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(task, "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"skills/duplicate"}
+		if source != "" {
+			want = append(want, "skills/personal", plugin)
+		}
+		got := string(data)
+		for _, rel := range want {
+			disabled := filepath.ToSlash(filepath.Join(task, rel, "SKILL.md")) + "\"\nenabled = false"
+			if strings.Count(got, disabled) != 1 {
+				t.Errorf("expected one disable for %s, got %s", rel, got)
+			}
+		}
+		if strings.Count(got, "[[skills.config]]") != len(want) || strings.Contains(got, "desktop:only") {
+			t.Fatalf("unexpected skill entries: %s", got)
+		}
 	}
 }
