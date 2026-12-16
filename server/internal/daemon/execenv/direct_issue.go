@@ -45,7 +45,7 @@ func turnBrief(provider string, ctx TaskContextForEnv) string {
 	if !ok {
 		slug = platformSkillName
 	}
-	fmt.Fprintf(&b, "See %s or --help as needed. Collect required results before ending the turn. Never kill Multica by process name.\n", slug)
+	fmt.Fprintf(&b, "Skip platform docs for routine issue reads, comments, status and attachments. Use the subcommand's --help for syntax. Consult %s only for platform behavior these instructions and help do not cover. Collect required results before ending the turn. Never kill Multica by process name.\n", slug)
 	if provider == "antigravity" {
 		b.WriteString("Wait for managed tasks and subagents via their completion notifications.\n")
 	}
